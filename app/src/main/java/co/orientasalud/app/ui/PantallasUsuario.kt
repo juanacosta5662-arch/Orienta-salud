@@ -100,7 +100,7 @@ fun PantallaBienvenida(estado: EstadoApp) {
                 estado.ir(Pantalla.InicioOrientador)
             }
             Text(
-                "Prototipo con datos simulados. No hay pagos ni videollamadas reales.",
+                "Prototipo v0.2 con datos simulados. No hay pagos ni videollamadas reales.",
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,

@@ -12,8 +12,19 @@ android {
         applicationId = "co.orientasalud.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1-prototipo"
+        versionCode = 2
+        versionName = "0.2-prototipo"
+    }
+
+    // Firma fija para el prototipo: así cada APK nuevo se instala encima del anterior.
+    // Solo para pruebas; la versión de la Play Store usará una firma privada.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("prototipo.keystore")
+            storePassword = "orienta123"
+            keyAlias = "prototipo"
+            keyPassword = "orienta123"
+        }
     }
 
     buildTypes {
