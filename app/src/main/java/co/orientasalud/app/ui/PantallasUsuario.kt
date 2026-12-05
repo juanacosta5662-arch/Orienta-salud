@@ -46,7 +46,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -70,7 +73,12 @@ fun PantallaBienvenida(estado: EstadoApp) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Verde)
+            .background(Brush.linearGradient(listOf(VerdeVivo, Verde, AzulPetroleo)))
+            .drawBehind {
+                drawCircle(Color.White.copy(alpha = 0.08f), radius = size.width * 0.55f, center = Offset(size.width * 0.95f, size.height * 0.12f))
+                drawCircle(Color.White.copy(alpha = 0.06f), radius = size.width * 0.4f, center = Offset(size.width * 0.05f, size.height * 0.62f))
+                drawCircle(Color.White.copy(alpha = 0.05f), radius = size.width * 0.25f, center = Offset(size.width * 0.8f, size.height * 0.9f))
+            }
             .statusBarsPadding()
             .padding(28.dp),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -170,7 +178,7 @@ fun PantallaInicioUsuario(estado: EstadoApp) {
         titulo = "Orienta Salud",
         alVolver = { estado.atras() },
         acciones = {
-            TextButton(onClick = { estado.ir(Pantalla.InicioOrientador) }) { Text("Modo orientador") }
+            TextButton(onClick = { estado.ir(Pantalla.InicioOrientador) }) { Text("Modo orientador", color = Color.White) }
         },
     ) {
         AvisoTemporal(estado)

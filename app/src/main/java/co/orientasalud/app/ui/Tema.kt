@@ -50,7 +50,9 @@ val RojoClaro = Color(0xFFFDECEA)
 val Ambar = Color(0xFF8A5A00)
 val AmbarClaro = Color(0xFFFFF4DC)
 val Gris = Color(0xFF5B6460)
-val Fondo = Color(0xFFF6F8F7)
+val Fondo = Color(0xFFE3F3EE)
+val VerdeVivo = Color(0xFF14A38B)
+val AzulPetroleo = Color(0xFF0A4F66)
 
 private val colores = lightColorScheme(
     primary = Verde,
@@ -92,7 +94,12 @@ fun PantallaBase(
                     }
                 },
                 actions = { acciones() },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Fondo),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Verde,
+                    titleContentColor = Color.White,
+                    navigationIconContentColor = Color.White,
+                    actionIconContentColor = Color.White,
+                ),
             )
         },
         bottomBar = {

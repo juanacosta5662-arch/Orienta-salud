@@ -58,7 +58,7 @@ fun PantallaInicioOrientador(estado: EstadoApp) {
         titulo = "Modo orientador",
         alVolver = { estado.atras() },
         acciones = {
-            TextButton(onClick = { estado.entrarComoUsuario() }) { Text("Modo usuario") }
+            TextButton(onClick = { estado.entrarComoUsuario() }) { Text("Modo usuario", color = Color.White) }
         },
     ) {
         AvisoTemporal(estado)
