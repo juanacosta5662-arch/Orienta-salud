@@ -111,6 +111,8 @@ fun servicioRecomendadoDeEjemplo(tema: String): String = when (tema) {
 }
 
 data class SolicitudEntrante(
+    val nombre: String,
+    val documento: String,
     val tema: String,
     val perfil: String,
     val inquietud: String,
@@ -118,18 +120,22 @@ data class SolicitudEntrante(
 
 val solicitudesSimuladas = listOf(
     SolicitudEntrante(
+        "María Fernanda López", "CC 1.020.456.789",
         "Sueño y descanso", "Mujer, 34 años",
         "Llevo dos semanas durmiendo mal y me despierto cansada. ¿Qué hábitos me pueden ayudar?",
     ),
     SolicitudEntrante(
+        "Carlos Andrés Pérez", "CC 79.845.112",
         "Hábitos y alimentación", "Hombre, 45 años",
         "Quiero bajar de peso y no sé por dónde empezar con la alimentación.",
     ),
     SolicitudEntrante(
+        "Gloria Inés Ramírez", "CC 41.733.905",
         "Cuidar a un familiar", "Mujer, 52 años",
         "Mi mamá tiene 80 años y no sé cómo organizar sus cuidados en casa.",
     ),
     SolicitudEntrante(
+        "Sebastián Moreno", "CC 1.015.998.240",
         "Bienestar emocional", "Hombre, 27 años",
         "Me siento muy estresado con el trabajo y me cuesta concentrarme.",
     ),
@@ -145,18 +151,41 @@ data class SesionUsuario(
     val calificacion: Int = 0,
 )
 
-/** Una sesión atendida, vista por el orientador. */
+/** Registro de una sesión atendida, visto por el orientador. */
 data class SesionAtendida(
-    val fecha: String,
-    val tema: String,
+    val nombre: String,
+    val documento: String,
     val perfil: String,
+    val fecha: String,
+    val hora: String,
+    val duracionMin: Int,
+    val tema: String,
+    val inquietud: String,
+    val orientacion: String,
+    val senalesAlarma: String,
+    val servicioRecomendado: String,
     val ganancia: Int = GANANCIA_ORIENTADOR,
 )
 
 val historialOrientadorInicial = listOf(
-    SesionAtendida("3 dic 2026", "Hábitos y alimentación", "Hombre, 45 años"),
-    SesionAtendida("3 dic 2026", "Sueño y descanso", "Mujer, 29 años"),
-    SesionAtendida("2 dic 2026", "Cómo usar mi EPS", "Mujer, 61 años"),
+    SesionAtendida(
+        "Jorge Eliécer Castro", "CC 80.233.671", "Hombre, 45 años", "3 dic 2026", "6:10 p. m.", 19,
+        "Hábitos y alimentación", "Tengo el colesterol alto y quiero saber qué comer.",
+        "Aumentar fibra (avena, frutas, verduras). Reducir fritos y embutidos. Caminar 30 min diarios.",
+        "Ninguna", "Medicina general",
+    ),
+    SesionAtendida(
+        "Valentina Ruiz", "CC 1.032.554.218", "Mujer, 29 años", "3 dic 2026", "11:40 a. m.", 17,
+        "Sueño y descanso", "Me cuesta dormirme por las noches.",
+        "Rutina fija de sueño, evitar pantallas una hora antes de dormir, limitar café en la tarde.",
+        "Ninguna", "Ninguno",
+    ),
+    SesionAtendida(
+        "Luz Marina Ospina", "CC 39.612.087", "Mujer, 61 años", "2 dic 2026", "9:05 a. m.", 20,
+        "Cómo usar mi EPS", "No sé cómo pedir cita con especialista en mi EPS.",
+        "Pasos para pedir cita por la app y línea de la EPS. Cómo radicar una PQRS si la niegan.",
+        "Ninguna", "Ninguno",
+    ),
 )
 
 /** Palabras que sugieren que el resumen se sale del alcance de orientación. */

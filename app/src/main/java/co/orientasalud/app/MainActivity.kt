@@ -15,7 +15,9 @@ import co.orientasalud.app.ui.PantallaBienvenida
 import co.orientasalud.app.ui.PantallaBuscando
 import co.orientasalud.app.ui.PantallaCalificar
 import co.orientasalud.app.ui.PantallaEscribirResumen
+import co.orientasalud.app.ui.PantallaDetalleRegistro
 import co.orientasalud.app.ui.PantallaGanancias
+import co.orientasalud.app.ui.PantallaRegistroSesiones
 import co.orientasalud.app.ui.PantallaInicioOrientador
 import co.orientasalud.app.ui.PantallaInicioUsuario
 import co.orientasalud.app.ui.PantallaNuevaSolicitud
@@ -56,5 +58,7 @@ fun App(estado: EstadoApp = viewModel()) {
         Pantalla.SesionOrientador -> PantallaSesionOrientador(estado)
         Pantalla.EscribirResumen -> PantallaEscribirResumen(estado)
         Pantalla.Ganancias -> PantallaGanancias(estado)
+        Pantalla.RegistroSesiones -> PantallaRegistroSesiones(estado)
+        Pantalla.DetalleRegistro -> PantallaDetalleRegistro(estado)
     }
 }
