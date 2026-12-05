@@ -1,0 +1,60 @@
+package co.orientasalud.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import androidx.lifecycle.viewmodel.compose.viewModel
+import co.orientasalud.app.data.EstadoApp
+import co.orientasalud.app.data.Pantalla
+import co.orientasalud.app.ui.PantallaAlarma
+import co.orientasalud.app.ui.PantallaAlcance
+import co.orientasalud.app.ui.PantallaAsignado
+import co.orientasalud.app.ui.PantallaBienvenida
+import co.orientasalud.app.ui.PantallaBuscando
+import co.orientasalud.app.ui.PantallaCalificar
+import co.orientasalud.app.ui.PantallaEscribirResumen
+import co.orientasalud.app.ui.PantallaGanancias
+import co.orientasalud.app.ui.PantallaInicioOrientador
+import co.orientasalud.app.ui.PantallaInicioUsuario
+import co.orientasalud.app.ui.PantallaNuevaSolicitud
+import co.orientasalud.app.ui.PantallaPago
+import co.orientasalud.app.ui.PantallaResumen
+import co.orientasalud.app.ui.PantallaSesion
+import co.orientasalud.app.ui.PantallaSesionOrientador
+import co.orientasalud.app.ui.PantallaTema
+import co.orientasalud.app.ui.TemaOrientaSalud
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            TemaOrientaSalud { App() }
+        }
+    }
+}
+
+@Composable
+fun App(estado: EstadoApp = viewModel()) {
+    BackHandler(enabled = estado.pantalla != Pantalla.Bienvenida) { estado.atras() }
+
+    when (estado.pantalla) {
+        Pantalla.Bienvenida -> PantallaBienvenida(estado)
+        Pantalla.Alcance -> PantallaAlcance(estado)
+        Pantalla.InicioUsuario -> PantallaInicioUsuario(estado)
+        Pantalla.Tema -> PantallaTema(estado)
+        Pantalla.Alarma -> PantallaAlarma(estado)
+        Pantalla.Pago -> PantallaPago(estado)
+        Pantalla.Buscando -> PantallaBuscando(estado)
+        Pantalla.Asignado -> PantallaAsignado(estado)
+        Pantalla.Sesion -> PantallaSesion(estado)
+        Pantalla.Resumen -> PantallaResumen(estado)
+        Pantalla.Calificar -> PantallaCalificar(estado)
+        Pantalla.InicioOrientador -> PantallaInicioOrientador(estado)
+        Pantalla.NuevaSolicitud -> PantallaNuevaSolicitud(estado)
+        Pantalla.SesionOrientador -> PantallaSesionOrientador(estado)
+        Pantalla.EscribirResumen -> PantallaEscribirResumen(estado)
+        Pantalla.Ganancias -> PantallaGanancias(estado)
+    }
+}
