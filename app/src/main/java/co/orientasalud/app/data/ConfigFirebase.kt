@@ -10,11 +10,11 @@ import com.google.firebase.FirebaseOptions
  * No son contraseñas: la seguridad la dan las reglas de Firestore (firestore.rules).
  */
 object ConfigFirebase {
-    const val API_KEY = "PENDIENTE"
-    const val APP_ID = "PENDIENTE"
-    const val PROJECT_ID = "PENDIENTE"
-    const val SENDER_ID = "PENDIENTE"
-    const val STORAGE_BUCKET = "PENDIENTE"
+    const val API_KEY = "AIzaSyBs8kB4slRpeD5SP6R3K0o6rsZeEV9tXOs"
+    const val APP_ID = "1:415912882878:android:f74d1c225faa185270e4ef"
+    const val PROJECT_ID = "orienta-salud"
+    const val SENDER_ID = "415912882878"
+    const val STORAGE_BUCKET = "orienta-salud.firebasestorage.app"
 
     val configurado: Boolean get() = API_KEY != "PENDIENTE"
 
