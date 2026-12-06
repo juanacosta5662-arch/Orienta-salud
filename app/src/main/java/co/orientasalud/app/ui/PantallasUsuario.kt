@@ -66,50 +66,6 @@ import co.orientasalud.app.data.senalesDeAlarma
 import co.orientasalud.app.data.temas
 import kotlinx.coroutines.delay
 
-// ---------------------------------------------------------------- Bienvenida (U1)
-
-@Composable
-fun PantallaBienvenida(estado: EstadoApp) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.linearGradient(listOf(VerdeVivo, Verde, AzulPetroleo)))
-            .drawBehind {
-                drawCircle(Color.White.copy(alpha = 0.08f), radius = size.width * 0.55f, center = Offset(size.width * 0.95f, size.height * 0.12f))
-                drawCircle(Color.White.copy(alpha = 0.06f), radius = size.width * 0.4f, center = Offset(size.width * 0.05f, size.height * 0.62f))
-                drawCircle(Color.White.copy(alpha = 0.05f), radius = size.width * 0.25f, center = Offset(size.width * 0.8f, size.height * 0.9f))
-            }
-            .statusBarsPadding()
-            .padding(28.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(Modifier.padding(top = 60.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Avatar("+", tamano = 64, fondo = Color.White, texto = Verde)
-            Text("Orienta Salud", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Habla con un profesional de la salud en minutos. Orientación virtual de 20 minutos, sin salir de casa.",
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 17.sp,
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            BotonPrincipal("Necesito orientación", color = Color.White.copy(alpha = 0.18f)) {
-                estado.entrarComoUsuario()
-            }
-            BotonPrincipal("Soy orientador", color = VerdeOscuro) {
-                estado.ir(Pantalla.InicioOrientador)
-            }
-            Text(
-                "Prototipo v0.2 con datos simulados. No hay pagos ni videollamadas reales.",
-                color = Color.White.copy(alpha = 0.8f),
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
 // ---------------------------------------------------------------- Alcance y datos (U2)
 
 @Composable
@@ -118,11 +74,9 @@ fun PantallaAlcance(estado: EstadoApp) {
     var datos by remember { mutableStateOf(false) }
     PantallaBase(
         titulo = "Antes de empezar",
-        alVolver = { estado.atras() },
         abajo = {
             BotonPrincipal("Acepto y continúo", habilitado = alcance && datos) {
-                estado.aceptoAlcance = true
-                estado.ir(Pantalla.InicioUsuario)
+                estado.aceptarAlcance()
             }
         },
     ) {
@@ -176,13 +130,10 @@ fun AvisoTemporal(estado: EstadoApp) {
 fun PantallaInicioUsuario(estado: EstadoApp) {
     PantallaBase(
         titulo = "Orienta Salud",
-        alVolver = { estado.atras() },
-        acciones = {
-            TextButton(onClick = { estado.ir(Pantalla.InicioOrientador) }) { Text("Modo orientador", color = Color.White) }
-        },
+        acciones = { BotonSalir(estado) },
     ) {
         AvisoTemporal(estado)
-        Text("Hola, ¿en qué te podemos orientar hoy?", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Hola, " + (estado.perfil?.nombre?.substringBefore(" ") ?: "") + ". ¿En qué te podemos orientar hoy?", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Tarjeta(fondo = Verde) {
             Text("Habla con un profesional de la salud", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text("Videollamada de 20 minutos · " + pesos(PRECIO_SESION), color = Color.White.copy(alpha = 0.9f))
@@ -203,7 +154,7 @@ fun PantallaInicioUsuario(estado: EstadoApp) {
                 Box(Modifier.clickable { estado.verResumen(s) }) {
                     Tarjeta {
                         Text(s.tema, fontWeight = FontWeight.SemiBold)
-                        Text(s.fecha + " · " + s.orientador.nombre, color = Gris, fontSize = 14.sp)
+                        Text(s.fecha + " · " + s.orientadorNombre, color = Gris, fontSize = 14.sp)
                         if (s.calificacion > 0) Text("★".repeat(s.calificacion), color = Ambar)
                     }
                 }
@@ -308,7 +259,7 @@ fun PantallaPago(estado: EstadoApp) {
     if (pagando) {
         LaunchedEffect(Unit) {
             delay(1500)
-            estado.ir(Pantalla.Buscando)
+            estado.pagarYPedir()
         }
     }
     PantallaBase(
@@ -369,10 +320,6 @@ fun FilaValor(etiqueta: String, valor: String, resaltado: Boolean = false) {
 
 @Composable
 fun PantallaBuscando(estado: EstadoApp) {
-    LaunchedEffect(Unit) {
-        delay(3500)
-        estado.asignarOrientador()
-    }
     PantallaBase(
         titulo = "Buscando orientador",
         abajo = { BotonSecundario("Cancelar búsqueda") { estado.cancelarBusqueda() } },
@@ -387,7 +334,7 @@ fun PantallaBuscando(estado: EstadoApp) {
             CircularProgressIndicator(Modifier.size(72.dp), strokeWidth = 6.dp)
             Text("Buscando un profesional disponible…", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Text("Tema: " + (estado.temaElegido ?: ""), color = Gris)
-            Text("Suele tardar menos de 2 minutos.", color = Gris)
+            Text("Tu solicitud ya les llegó a los orientadores disponibles. En cuanto uno la acepte, pasas a la siguiente pantalla.", color = Gris, textAlign = TextAlign.Center)
         }
     }
 }
@@ -396,7 +343,7 @@ fun PantallaBuscando(estado: EstadoApp) {
 
 @Composable
 fun PantallaAsignado(estado: EstadoApp) {
-    val o = estado.orientadorAsignado ?: return
+    val o = estado.solicitudActiva ?: return
     PantallaBase(
         titulo = "Orientador asignado",
         abajo = { BotonPrincipal("Entrar a la videollamada") { estado.ir(Pantalla.Sesion) } },
@@ -406,16 +353,15 @@ fun PantallaAsignado(estado: EstadoApp) {
         }
         Tarjeta {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(o.iniciales, tamano = 64)
+                Avatar(o.inicialesOrientador, tamano = 64)
                 Spacer(Modifier.size(14.dp))
                 Column {
-                    Text(o.nombre, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    Text(o.profesion, color = Gris)
-                    Text("★ " + o.calificacion + " · " + o.sesiones + " sesiones", color = Ambar)
+                    Text(o.orientadorNombre, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text(o.orientadorProfesion, color = Gris)
                 }
             }
-            FilaValor("Tarjeta profesional", o.tarjetaProfesional)
-            FilaValor("Verificado en ReTHUS", "Sí")
+            FilaValor("Tarjeta profesional", o.orientadorTarjeta)
+            FilaValor("Verificado en ReTHUS", "Pendiente")
         }
         Text(
             "Busca un lugar tranquilo y con buena señal. La sesión dura 20 minutos.",
@@ -496,20 +442,40 @@ fun rememberCuentaRegresiva(): Pair<Int, () -> Unit> {
 
 @Composable
 fun PantallaSesion(estado: EstadoApp) {
-    val o = estado.orientadorAsignado ?: return
+    val o = estado.solicitudActiva ?: return
     val (restantes, adelantar) = rememberCuentaRegresiva()
-    val minutos = maxOf(1, (DURACION_SESION_SEG - restantes + 59) / 60)
     LaunchedEffect(restantes) {
-        if (restantes == 0) estado.terminarSesionUsuario(20)
+        if (restantes == 0) estado.terminarSesionUsuario()
     }
     PantallaBase(titulo = "Sesión de orientación") {
-        VideoSimulado(o.iniciales, o.nombre, restantes)
+        AvisoTemporal(estado)
+        VideoSimulado(o.inicialesOrientador, o.orientadorNombre, restantes)
         if (restantes <= 120) {
             Tarjeta(fondo = AmbarClaro) { Text("Quedan menos de 2 minutos de sesión.") }
         }
-        ControlesLlamada { estado.terminarSesionUsuario(minutos) }
+        ControlesLlamada { estado.terminarSesionUsuario() }
         TextButton(onClick = adelantar, modifier = Modifier.fillMaxWidth()) {
             Text("Prototipo: adelantar 5 minutos")
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Esperando el resumen
+
+@Composable
+fun PantallaEsperandoResumen(estado: EstadoApp) {
+    PantallaBase(titulo = "Sesión terminada") {
+        AvisoTemporal(estado)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 80.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            CircularProgressIndicator(Modifier.size(64.dp), strokeWidth = 6.dp)
+            Text("Tu orientador está escribiendo el resumen…", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text("Aparecerá aquí apenas lo envíe. También quedará en \"Mis orientaciones\".", color = Gris, textAlign = TextAlign.Center)
         }
     }
 }
@@ -518,7 +484,7 @@ fun PantallaSesion(estado: EstadoApp) {
 
 @Composable
 fun PantallaResumen(estado: EstadoApp) {
-    val s = estado.sesionActual ?: return
+    val s = estado.resumenVisto ?: return
     var avisoIps by remember { mutableStateOf<String?>(null) }
     val yaCalificada = s.calificacion > 0
     PantallaBase(
@@ -528,18 +494,18 @@ fun PantallaResumen(estado: EstadoApp) {
             if (!yaCalificada) BotonPrincipal("Calificar la sesión") { estado.ir(Pantalla.Calificar) }
         },
     ) {
-        Text(s.fecha + " · " + s.orientador.nombre, color = Gris)
+        Text(s.fecha + " · " + s.duracionMin + " min · " + s.orientadorNombre, color = Gris)
         Tarjeta {
             Etiqueta("Tema")
             Text(s.tema, fontWeight = FontWeight.SemiBold)
         }
         Tarjeta {
             Etiqueta("Orientación dada")
-            s.orientacion.forEach { Vineta(it) }
+            s.puntosOrientacion.forEach { Vineta(it) }
         }
         Tarjeta {
             Etiqueta("Señales de alerta revisadas")
-            Text("Ninguna presente")
+            Text(s.senalesAlarma, color = if (s.senalesAlarma == "Ninguna") Color.Unspecified else Rojo)
         }
         Tarjeta {
             Etiqueta("Servicio recomendado")
@@ -573,14 +539,14 @@ fun PantallaResumen(estado: EstadoApp) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PantallaCalificar(estado: EstadoApp) {
-    val o = estado.sesionActual?.orientador ?: return
+    val o = estado.resumenVisto ?: return
     var estrellas by remember { mutableIntStateOf(0) }
     var comentario by remember { mutableStateOf("") }
     val etiquetas = remember { mutableStateListOf<String>() }
     PantallaBase(
         titulo = "Calificar",
         abajo = {
-            BotonPrincipal("Enviar calificación", habilitado = estrellas > 0) { estado.enviarCalificacion(estrellas) }
+            BotonPrincipal("Enviar calificación", habilitado = estrellas > 0) { estado.calificar(estrellas, comentario) }
         },
     ) {
         Column(
@@ -588,8 +554,8 @@ fun PantallaCalificar(estado: EstadoApp) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Avatar(o.iniciales, tamano = 80)
-            Text("¿Cómo te fue con " + o.nombre + "?", fontSize = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Avatar(o.inicialesOrientador, tamano = 80)
+            Text("¿Cómo te fue con " + o.orientadorNombre + "?", fontSize = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Row {
                 (1..5).forEach { i ->
                     IconButton(onClick = { estrellas = i }) {

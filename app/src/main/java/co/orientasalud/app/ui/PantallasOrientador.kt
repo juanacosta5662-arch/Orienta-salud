@@ -50,20 +50,19 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun PantallaInicioOrientador(estado: EstadoApp) {
-    if (estado.disponible) {
-        LaunchedEffect(Unit) {
-            delay(5000)
-            estado.llegaSolicitud()
+    val siguiente = estado.pendientes.firstOrNull()
+    LaunchedEffect(siguiente?.id, estado.disponible) {
+        if (estado.disponible && siguiente != null) {
+            delay(800)
+            estado.verSolicitud(siguiente)
         }
     }
     PantallaBase(
         titulo = "Modo orientador",
-        alVolver = { estado.atras() },
-        acciones = {
-            TextButton(onClick = { estado.entrarComoUsuario() }) { Text("Modo usuario", color = Color.White) }
-        },
+        acciones = { BotonSalir(estado) },
     ) {
         AvisoTemporal(estado)
+        estado.perfil?.let { Text("Hola, " + it.nombre.substringBefore(" ") + " · " + it.profesion, color = Gris) }
         Tarjeta(fondo = if (estado.disponible) Verde else Color.White) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -78,7 +77,7 @@ fun PantallaInicioOrientador(estado: EstadoApp) {
                         color = if (estado.disponible) Color.White.copy(alpha = 0.9f) else Gris,
                     )
                 }
-                Switch(checked = estado.disponible, onCheckedChange = { estado.disponible = it })
+                Switch(checked = estado.disponible, onCheckedChange = { estado.cambiarDisponible(it) })
             }
             if (estado.disponible) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color.White)
         }
@@ -96,7 +95,7 @@ fun PantallaInicioOrientador(estado: EstadoApp) {
                 }
             }
         }
-        BotonSecundario("Registro de sesiones (" + estado.historialOrientador.size + ")") { estado.ir(Pantalla.RegistroSesiones) }
+        BotonSecundario("Registro de sesiones (" + estado.registros.size + ")") { estado.ir(Pantalla.RegistroSesiones) }
         BotonSecundario("Ver mis ganancias") { estado.ir(Pantalla.Ganancias) }
         Tarjeta(fondo = VerdeClaro) {
             Text("Recuerda el alcance", fontWeight = FontWeight.SemiBold, color = VerdeOscuro)
@@ -104,7 +103,7 @@ fun PantallaInicioOrientador(estado: EstadoApp) {
             Vineta("No diagnosticas, no formulas, no das órdenes ni incapacidades.")
             Vineta("Si hay señales de alarma, remite a urgencias.")
         }
-        AvisoPrototipo("al activarte, una solicitud simulada llega a los 5 segundos.")
+        AvisoPrototipo("para probar, pide una orientación desde otro celular con una cuenta de usuario mientras estás disponible aquí.")
     }
 }
 
@@ -112,7 +111,7 @@ fun PantallaInicioOrientador(estado: EstadoApp) {
 
 @Composable
 fun PantallaNuevaSolicitud(estado: EstadoApp) {
-    val s = estado.solicitudActual ?: return
+    val s = estado.solicitudOrientador ?: return
     val limite = 30
     var segundos by remember { mutableIntStateOf(limite) }
     LaunchedEffect(Unit) {
@@ -127,7 +126,7 @@ fun PantallaNuevaSolicitud(estado: EstadoApp) {
         abajo = {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f)) { BotonSecundario("Rechazar") { estado.rechazarSolicitud(porTiempo = false) } }
-                Box(Modifier.weight(1f)) { BotonPrincipal("Aceptar") { estado.aceptarSolicitud() } }
+                Box(Modifier.weight(1f)) { BotonPrincipal("Aceptar", habilitado = !estado.ocupado) { estado.aceptarSolicitud() } }
             }
         },
     ) {
@@ -138,7 +137,7 @@ fun PantallaNuevaSolicitud(estado: EstadoApp) {
         Text("Tienes $segundos segundos para aceptar", color = Gris)
         Tarjeta {
             Text(s.tema, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(s.nombre + " · " + s.perfil, fontWeight = FontWeight.SemiBold)
+            Text(s.usuarioNombre + " · " + s.usuarioDocumento, fontWeight = FontWeight.SemiBold)
             Text("Video · 20 min", color = Gris)
             HorizontalDivider()
             Etiqueta("Inquietud")
@@ -157,20 +156,18 @@ fun PantallaNuevaSolicitud(estado: EstadoApp) {
 
 @Composable
 fun PantallaSesionOrientador(estado: EstadoApp) {
-    val s = estado.solicitudActual ?: return
+    val s = estado.solicitudOrientador ?: return
     val (restantes, adelantar) = rememberCuentaRegresiva()
-    val minutos = maxOf(1, (DURACION_SESION_SEG - restantes + 59) / 60)
     LaunchedEffect(restantes) {
-        if (restantes == 0) estado.terminarSesionOrientador(20)
+        if (restantes == 0) estado.terminarSesionOrientador()
     }
-    val iniciales = s.nombre.split(" ").take(2).joinToString("") { it.first().uppercase() }
     PantallaBase(titulo = "Sesión · " + s.tema) {
-        VideoSimulado(iniciales, s.nombre, restantes)
+        VideoSimulado(s.inicialesUsuario, s.usuarioNombre, restantes)
         Tarjeta {
             Etiqueta("Inquietud del usuario")
             Text(s.inquietud)
         }
-        ControlesLlamada { estado.terminarSesionOrientador(minutos) }
+        ControlesLlamada { estado.terminarSesionOrientador() }
         TextButton(onClick = adelantar, modifier = Modifier.fillMaxWidth()) {
             Text("Prototipo: adelantar 5 minutos")
         }
@@ -190,12 +187,13 @@ fun PantallaEscribirResumen(estado: EstadoApp) {
     PantallaBase(
         titulo = "Escribir resumen",
         abajo = {
-            BotonPrincipal("Enviar resumen", habilitado = orientacion.isNotBlank() && fueraDeAlcance.isEmpty()) {
-                estado.enviarResumenOrientador(orientacion, hayAlarma, servicio)
+            BotonPrincipal("Enviar resumen", habilitado = orientacion.isNotBlank() && fueraDeAlcance.isEmpty() && !estado.ocupado) {
+                estado.enviarResumen(orientacion, hayAlarma, servicio)
             }
         },
     ) {
-        estado.solicitudActual?.let { Text(it.nombre + " · " + it.tema, fontWeight = FontWeight.SemiBold) }
+        AvisoTemporal(estado)
+        estado.solicitudOrientador?.let { Text(it.usuarioNombre + " · " + it.tema, fontWeight = FontWeight.SemiBold) }
         Text("El usuario recibirá este resumen y quedará guardado en tu registro de sesiones. Escríbelo en lenguaje sencillo.", color = Gris)
         Text("Orientación dada", fontWeight = FontWeight.SemiBold)
         OutlinedTextField(
@@ -261,12 +259,12 @@ fun PantallaEscribirResumen(estado: EstadoApp) {
 
 @Composable
 fun PantallaGanancias(estado: EstadoApp) {
-    val total = estado.historialOrientador.sumOf { it.ganancia }
+    val total = estado.registros.size * GANANCIA_ORIENTADOR
     PantallaBase(titulo = "Mis ganancias", alVolver = { estado.atras() }) {
         Tarjeta(fondo = Verde) {
             Text("Total acumulado", color = Color.White.copy(alpha = 0.9f))
             Text(pesos(total), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            Text(estado.historialOrientador.size.toString() + " sesiones atendidas", color = Color.White.copy(alpha = 0.9f))
+            Text(estado.registros.size.toString() + " sesiones atendidas", color = Color.White.copy(alpha = 0.9f))
         }
         Tarjeta {
             Etiqueta("Así se reparte cada sesión")
@@ -275,14 +273,14 @@ fun PantallaGanancias(estado: EstadoApp) {
             FilaValor("Comisión de la app", pesos(COMISION_APP))
         }
         Etiqueta("Sesiones")
-        estado.historialOrientador.forEach { s ->
+        estado.registros.forEach { s ->
             Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         Text(s.tema, fontWeight = FontWeight.SemiBold)
-                        Text(s.fecha + " · " + s.nombre, color = Gris, fontSize = 14.sp)
+                        Text(s.fecha + " · " + s.usuarioNombre, color = Gris, fontSize = 14.sp)
                     }
-                    Text(pesos(s.ganancia), fontWeight = FontWeight.SemiBold, color = VerdeOscuro)
+                    Text(pesos(GANANCIA_ORIENTADOR), fontWeight = FontWeight.SemiBold, color = VerdeOscuro)
                 }
             }
         }
@@ -296,17 +294,17 @@ fun PantallaGanancias(estado: EstadoApp) {
 fun PantallaRegistroSesiones(estado: EstadoApp) {
     PantallaBase(titulo = "Registro de sesiones", alVolver = { estado.atras() }) {
         Text(
-            estado.historialOrientador.size.toString() + " personas atendidas. Toca una para ver el registro completo.",
+            estado.registros.size.toString() + " personas atendidas. Toca una para ver el registro completo.",
             color = Gris,
         )
-        estado.historialOrientador.forEach { r ->
+        estado.registros.forEach { r ->
             Box(Modifier.clickable { estado.verRegistro(r) }) {
                 Tarjeta {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(r.nombre.split(" ").take(2).joinToString("") { it.first().uppercase() }, tamano = 44)
+                        Avatar(r.inicialesUsuario, tamano = 44)
                         Spacer(Modifier.size(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(r.nombre, fontWeight = FontWeight.SemiBold)
+                            Text(r.usuarioNombre, fontWeight = FontWeight.SemiBold)
                             Text(r.tema, fontSize = 14.sp)
                             Text(r.fecha + " · " + r.hora + " · " + r.duracionMin + " min", color = Gris, fontSize = 13.sp)
                         }
@@ -317,7 +315,8 @@ fun PantallaRegistroSesiones(estado: EstadoApp) {
                 }
             }
         }
-        AvisoPrototipo("los registros se guardan solo mientras la app está abierta. En la versión real quedarán guardados de forma segura y confidencial (Ley 1581).")
+        if (estado.registros.isEmpty()) Text("Aún no tienes sesiones registradas.", color = Gris)
+        Text("Los registros quedan guardados en la base de datos y solo tú y la persona atendida pueden verlos (Ley 1581).", color = Gris, fontSize = 13.sp)
     }
 }
 
@@ -327,9 +326,8 @@ fun PantallaDetalleRegistro(estado: EstadoApp) {
     PantallaBase(titulo = "Registro de sesión", alVolver = { estado.atras() }) {
         Tarjeta {
             Etiqueta("Persona atendida")
-            Text(r.nombre, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            FilaValor("Documento", r.documento)
-            FilaValor("Perfil", r.perfil)
+            Text(r.usuarioNombre, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            FilaValor("Documento", r.usuarioDocumento)
         }
         Tarjeta {
             Etiqueta("Sesión")

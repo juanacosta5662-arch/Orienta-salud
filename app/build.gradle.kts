@@ -12,8 +12,8 @@ android {
         applicationId = "co.orientasalud.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2-prototipo"
+        versionCode = 3
+        versionName = "0.3-prototipo"
     }
 
     // Firma fija para el prototipo: así cada APK nuevo se instala encima del anterior.
@@ -56,4 +56,10 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // Firebase: cuentas (Authentication) y base de datos en tiempo real (Firestore)
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
 }

@@ -3,6 +3,7 @@ package co.orientasalud.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -217,3 +218,26 @@ fun AvisoPrototipo(texto: String) {
 fun Separador(alto: Int = 4) = Spacer(Modifier.height(alto.dp))
 
 val SinRelleno = PaddingValues(0.dp)
+
+/** Muestra abajo cualquier error de Firebase (menos en ingreso y registro, que lo muestran en su formulario). */
+@Composable
+fun BoxScope.AvisoError(estado: co.orientasalud.app.data.EstadoApp) {
+    val e = estado.error ?: return
+    if (estado.pantalla == co.orientasalud.app.data.Pantalla.Ingreso ||
+        estado.pantalla == co.orientasalud.app.data.Pantalla.Registro
+    ) return
+    Row(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .padding(16.dp)
+            .fillMaxWidth()
+            .background(Rojo, RoundedCornerShape(14.dp))
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(e, color = Color.White, modifier = Modifier.weight(1f))
+        androidx.compose.material3.TextButton(onClick = { estado.error = null }) {
+            Text("Cerrar", color = Color.White)
+        }
+    }
+}

@@ -6,12 +6,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
+import co.orientasalud.app.data.ConfigFirebase
 import co.orientasalud.app.data.EstadoApp
 import co.orientasalud.app.data.Pantalla
 import co.orientasalud.app.ui.PantallaAlarma
 import co.orientasalud.app.ui.PantallaAlcance
 import co.orientasalud.app.ui.PantallaAsignado
-import co.orientasalud.app.ui.PantallaBienvenida
+import co.orientasalud.app.ui.PantallaCargando
+import co.orientasalud.app.ui.PantallaEsperandoResumen
+import co.orientasalud.app.ui.PantallaIngreso
+import co.orientasalud.app.ui.PantallaRegistro
+import co.orientasalud.app.ui.PantallaSinConfigurar
+import co.orientasalud.app.ui.AvisoError
 import co.orientasalud.app.ui.PantallaBuscando
 import co.orientasalud.app.ui.PantallaCalificar
 import co.orientasalud.app.ui.PantallaEscribirResumen
@@ -31,6 +37,7 @@ import co.orientasalud.app.ui.TemaOrientaSalud
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ConfigFirebase.iniciar(applicationContext)
         setContent {
             TemaOrientaSalud { App() }
         }
@@ -39,10 +46,25 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun App(estado: EstadoApp = viewModel()) {
-    BackHandler(enabled = estado.pantalla != Pantalla.Bienvenida) { estado.atras() }
+    val activity = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
+    BackHandler {
+        if (!estado.atras()) (activity as? ComponentActivity)?.finish()
+    }
 
+    androidx.compose.foundation.layout.Box {
+        Pantallas(estado)
+        AvisoError(estado)
+    }
+}
+
+@Composable
+private fun Pantallas(estado: EstadoApp) {
     when (estado.pantalla) {
-        Pantalla.Bienvenida -> PantallaBienvenida(estado)
+        Pantalla.Cargando -> PantallaCargando()
+        Pantalla.SinConfigurar -> PantallaSinConfigurar()
+        Pantalla.Ingreso -> PantallaIngreso(estado)
+        Pantalla.Registro -> PantallaRegistro(estado)
+        Pantalla.EsperandoResumen -> PantallaEsperandoResumen(estado)
         Pantalla.Alcance -> PantallaAlcance(estado)
         Pantalla.InicioUsuario -> PantallaInicioUsuario(estado)
         Pantalla.Tema -> PantallaTema(estado)

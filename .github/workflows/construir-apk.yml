@@ -2,7 +2,7 @@ name: Construir APK de prueba
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 
 jobs:
