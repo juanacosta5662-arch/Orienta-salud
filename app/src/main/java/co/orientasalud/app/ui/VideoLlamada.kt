@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import co.orientasalud.app.data.ConfigVideo
+import co.orientasalud.app.data.pedirLlaveVideo
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
@@ -136,10 +137,13 @@ private fun VideoAgora(
         }
     }
 
-    DisposableEffect(motor, canal) {
-        motor?.apply {
-            enableVideo()
-            startPreview()
+    // 1) Pedir la llave al servidor y 2) entrar al canal de la sesión.
+    LaunchedEffect(motor, canal) {
+        val m = motor ?: return@LaunchedEffect
+        try {
+            val llave = pedirLlaveVideo(canal)
+            m.enableVideo()
+            m.startPreview()
             val opciones = ChannelMediaOptions().apply {
                 clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
                 channelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
@@ -148,8 +152,14 @@ private fun VideoAgora(
                 autoSubscribeAudio = true
                 autoSubscribeVideo = true
             }
-            joinChannel(null, canal, 0, opciones)
+            val resultado = m.joinChannel(llave, canal, 0, opciones)
+            if (resultado < 0) errorVideo = "No se pudo entrar a la llamada (código $resultado)"
+        } catch (e: Exception) {
+            errorVideo = "No se pudo obtener la llave de video: " + (e.message ?: "")
         }
+    }
+
+    DisposableEffect(motor) {
         onDispose {
             motor?.apply {
                 stopPreview()
