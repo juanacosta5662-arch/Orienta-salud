@@ -162,12 +162,11 @@ fun PantallaSesionOrientador(estado: EstadoApp) {
         if (restantes == 0) estado.terminarSesionOrientador()
     }
     PantallaBase(titulo = "Sesión · " + s.tema) {
-        VideoSimulado(s.inicialesUsuario, s.usuarioNombre, restantes)
+        VideoSesion(s.id, s.inicialesUsuario, s.usuarioNombre, restantes) { estado.terminarSesionOrientador() }
         Tarjeta {
             Etiqueta("Inquietud del usuario")
             Text(s.inquietud)
         }
-        ControlesLlamada { estado.terminarSesionOrientador() }
         TextButton(onClick = adelantar, modifier = Modifier.fillMaxWidth()) {
             Text("Prototipo: adelantar 5 minutos")
         }

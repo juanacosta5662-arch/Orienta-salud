@@ -173,7 +173,7 @@ fun PantallaIngreso(estado: EstadoApp) {
                 }
             }
             Text(
-                "Prototipo v0.3. Pago y video todavía simulados.",
+                "Prototipo v0.4. El pago todavía es simulado.",
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,

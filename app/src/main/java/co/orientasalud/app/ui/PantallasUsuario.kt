@@ -449,11 +449,10 @@ fun PantallaSesion(estado: EstadoApp) {
     }
     PantallaBase(titulo = "Sesión de orientación") {
         AvisoTemporal(estado)
-        VideoSimulado(o.inicialesOrientador, o.orientadorNombre, restantes)
+        VideoSesion(o.id, o.inicialesOrientador, o.orientadorNombre, restantes) { estado.terminarSesionUsuario() }
         if (restantes <= 120) {
             Tarjeta(fondo = AmbarClaro) { Text("Quedan menos de 2 minutos de sesión.") }
         }
-        ControlesLlamada { estado.terminarSesionUsuario() }
         TextButton(onClick = adelantar, modifier = Modifier.fillMaxWidth()) {
             Text("Prototipo: adelantar 5 minutos")
         }

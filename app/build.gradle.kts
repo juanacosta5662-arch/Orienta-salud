@@ -12,8 +12,12 @@ android {
         applicationId = "co.orientasalud.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3-prototipo"
+        versionCode = 4
+        versionName = "0.4-prototipo"
+        ndk {
+            // Solo celulares reales (reduce el tamaño del APK)
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     // Firma fija para el prototipo: así cada APK nuevo se instala encima del anterior.
@@ -62,4 +66,7 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+
+    // Agora: videollamadas
+    implementation("io.agora.rtc:full-rtc-basic:4.6.4")
 }
