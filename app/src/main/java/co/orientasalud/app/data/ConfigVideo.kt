@@ -8,7 +8,7 @@ package co.orientasalud.app.data
  */
 object ConfigVideo {
     const val AGORA_APP_ID = "29e85bf5c0174f9493dd7dcd4b61914f"
-    const val SERVIDOR_LLAVES = "PENDIENTE"
+    const val SERVIDOR_LLAVES = "https://orienta-salud-llaves.juanacosta5662.workers.dev/"
 
     val configurado: Boolean get() = AGORA_APP_ID != "PENDIENTE" && SERVIDOR_LLAVES != "PENDIENTE"
 }
