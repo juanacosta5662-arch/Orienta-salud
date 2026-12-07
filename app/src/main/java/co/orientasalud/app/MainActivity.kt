@@ -13,6 +13,7 @@ import co.orientasalud.app.ui.PantallaAlarma
 import co.orientasalud.app.ui.PantallaAlcance
 import co.orientasalud.app.ui.PantallaAsignado
 import co.orientasalud.app.ui.PantallaCargando
+import co.orientasalud.app.ui.PantallaElegirOrientador
 import co.orientasalud.app.ui.PantallaEsperandoResumen
 import co.orientasalud.app.ui.PantallaIngreso
 import co.orientasalud.app.ui.PantallaRegistro
@@ -69,6 +70,7 @@ private fun Pantallas(estado: EstadoApp) {
         Pantalla.InicioUsuario -> PantallaInicioUsuario(estado)
         Pantalla.Tema -> PantallaTema(estado)
         Pantalla.Alarma -> PantallaAlarma(estado)
+        Pantalla.ElegirOrientador -> PantallaElegirOrientador(estado)
         Pantalla.Pago -> PantallaPago(estado)
         Pantalla.Buscando -> PantallaBuscando(estado)
         Pantalla.Asignado -> PantallaAsignado(estado)

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import co.orientasalud.app.data.DURACION_SESION_SEG
 import co.orientasalud.app.data.EstadoApp
+import co.orientasalud.app.data.Orientador
 import co.orientasalud.app.data.PRECIO_SESION
 import co.orientasalud.app.data.Pantalla
 import co.orientasalud.app.data.metodosDePago
@@ -65,6 +66,7 @@ import co.orientasalud.app.data.pesos
 import co.orientasalud.app.data.senalesDeAlarma
 import co.orientasalud.app.data.temas
 import kotlinx.coroutines.delay
+import java.util.Date
 
 // ---------------------------------------------------------------- Alcance y datos (U2)
 
@@ -143,7 +145,7 @@ fun PantallaInicioUsuario(estado: EstadoApp) {
         Tarjeta {
             Text("Cómo funciona", fontWeight = FontWeight.SemiBold)
             Vineta("Cuéntanos tu inquietud y paga la sesión.")
-            Vineta("Te asignamos el orientador disponible más cercano a tu tema.")
+            Vineta("Elige un orientador de la lista o deja que te asignemos el primero disponible.")
             Vineta("Hablan 20 minutos por video y recibes un resumen escrito.")
         }
         Etiqueta("Mis orientaciones")
@@ -181,12 +183,12 @@ fun PantallaTema(estado: EstadoApp) {
                 BotonPrincipal("Sí, tengo alguno", color = Rojo) { estado.ir(Pantalla.Alarma) }
             } else {
                 BotonPrincipal("No tengo ninguno, continuar", habilitado = listo) {
-                    estado.ir(Pantalla.Pago)
+                    estado.ir(Pantalla.ElegirOrientador)
                 }
             }
         },
     ) {
-        Etiqueta("Paso 1 de 2")
+        Etiqueta("Paso 1 de 3")
         Text("¿Sobre qué tema quieres orientación?", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             temas.forEach { t ->
@@ -251,6 +253,115 @@ fun PantallaAlarma(estado: EstadoApp) {
     }
 }
 
+// ---------------------------------------------------------------- Elegir orientador (nuevo en v0.5)
+
+@Composable
+fun PantallaElegirOrientador(estado: EstadoApp) {
+    // Se revisa cada 20 s quién sigue conectado (cada orientador avisa una vez por minuto).
+    var ahora by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(20_000)
+            ahora = Date()
+        }
+    }
+    val libres = estado.orientadoresConectados
+        .filter { it.libreAhora(ahora) }
+        .sortedWith(compareByDescending<Orientador> { it.promedio }.thenByDescending { it.sesiones })
+    val cambiando = estado.solicitudActiva?.estado == co.orientasalud.app.data.EstadoSolicitud.BUSCANDO
+    val rechazo = estado.solicitudActiva?.rechazadaPor.orEmpty()
+    // null = "el primero disponible"
+    var elegido by remember { mutableStateOf(estado.orientadorElegido?.uid) }
+    val elegidoLibre = libres.firstOrNull { it.uid == elegido }
+    PantallaBase(
+        titulo = if (cambiando) "Elegir otro orientador" else "Elegir orientador",
+        alVolver = { estado.atras() },
+        abajo = {
+            BotonPrincipal(
+                when {
+                    elegidoLibre != null -> "Continuar con " + elegidoLibre.nombre.substringBefore(" ")
+                    else -> "Continuar con el primero disponible"
+                },
+            ) { estado.confirmarOrientador(elegidoLibre) }
+        },
+    ) {
+        if (!cambiando) Etiqueta("Paso 2 de 3")
+        Text("¿Con quién quieres hablar?", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Todos son profesionales de la salud con tarjeta profesional.", color = Gris)
+
+        TarjetaOpcionOrientador(
+            marcada = elegido == null,
+            alTocar = { elegido = null },
+        ) {
+            Text("⚡", fontSize = 30.sp)
+            Spacer(Modifier.size(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("El primero disponible", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Lo más rápido: tu solicitud les llega a todos y la toma el primero que acepte.", color = Gris, fontSize = 14.sp)
+            }
+        }
+
+        Etiqueta("Conectados ahora (" + libres.size + ")")
+        if (libres.isEmpty()) {
+            Text(
+                "En este momento no hay orientadores conectados. Puedes seguir con \"El primero disponible\" y esperar a que alguno se conecte.",
+                color = Gris,
+            )
+        }
+        libres.forEach { o ->
+            val noPudo = o.uid in rechazo
+            TarjetaOpcionOrientador(
+                marcada = elegido == o.uid,
+                habilitada = !noPudo,
+                alTocar = { elegido = o.uid },
+            ) {
+                Avatar(o.iniciales, tamano = 52)
+                Spacer(Modifier.size(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(o.nombre, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(o.profesion, color = Gris)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(o.textoCalificacion, color = Ambar, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("  ·  " + o.sesiones + if (o.sesiones == 1) " sesión" else " sesiones", color = Gris, fontSize = 14.sp)
+                    }
+                    if (o.tarjeta.isNotBlank()) Text("T.P. " + o.tarjeta, color = Gris, fontSize = 13.sp)
+                    if (noPudo) Text("No pudo atender tu solicitud", color = Rojo, fontSize = 13.sp)
+                }
+            }
+        }
+        Text(
+            "Si eliges a alguien y no puede atenderte, podrás elegir a otro o pasar al primero disponible sin pagar de nuevo.",
+            color = Gris, fontSize = 14.sp,
+        )
+    }
+}
+
+@Composable
+private fun TarjetaOpcionOrientador(
+    marcada: Boolean,
+    habilitada: Boolean = true,
+    alTocar: () -> Unit,
+    contenido: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .border(
+                width = if (marcada) 2.dp else 0.dp,
+                color = if (marcada) Verde else Color.Transparent,
+                shape = RoundedCornerShape(18.dp),
+            )
+            .selectable(selected = marcada, enabled = habilitada, role = Role.RadioButton, onClick = alTocar),
+    ) {
+        Tarjeta(fondo = if (marcada) VerdeClaro else Color.White) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                contenido()
+                RadioButton(selected = marcada, onClick = null, enabled = habilitada)
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- Confirmar y pagar (U5)
 
 @Composable
@@ -274,10 +385,11 @@ fun PantallaPago(estado: EstadoApp) {
             }
         },
     ) {
-        Etiqueta("Paso 2 de 2")
+        Etiqueta("Paso 3 de 3")
         Tarjeta {
             Text("Sesión de orientación", fontWeight = FontWeight.SemiBold)
             FilaValor("Tema", estado.temaElegido ?: "")
+            FilaValor("Orientador", estado.orientadorElegido?.nombre ?: "El primero disponible")
             FilaValor("Duración", "20 minutos por video")
             FilaValor("Total", pesos(PRECIO_SESION), resaltado = true)
         }
@@ -320,10 +432,23 @@ fun FilaValor(etiqueta: String, valor: String, resaltado: Boolean = false) {
 
 @Composable
 fun PantallaBuscando(estado: EstadoApp) {
+    val s = estado.solicitudActiva
+    val elegidoNombre = s?.orientadorElegidoNombre.orEmpty().ifEmpty { estado.orientadorElegido?.nombre.orEmpty() }
+    val esperandoElegido = elegidoNombre.isNotEmpty() && s?.elegidoNoPudo != true
     PantallaBase(
         titulo = "Buscando orientador",
         abajo = { BotonSecundario("Cancelar búsqueda") { estado.cancelarBusqueda() } },
     ) {
+        AvisoTemporal(estado)
+        if (s?.elegidoNoPudo == true) {
+            Tarjeta(fondo = AmbarClaro) {
+                Text(elegidoNombre + " no puede atenderte ahora", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("Tu pago sigue activo. Elige qué hacer:")
+                BotonPrincipal("Pasar al primero disponible") { estado.cambiarOrientadorElegido(null) }
+                BotonSecundario("Elegir otro orientador") { estado.ir(Pantalla.ElegirOrientador) }
+            }
+            return@PantallaBase
+        }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -332,9 +457,19 @@ fun PantallaBuscando(estado: EstadoApp) {
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             CircularProgressIndicator(Modifier.size(72.dp), strokeWidth = 6.dp)
-            Text("Buscando un profesional disponible…", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            Text("Tema: " + (estado.temaElegido ?: ""), color = Gris)
-            Text("Tu solicitud ya les llegó a los orientadores disponibles. En cuanto uno la acepte, pasas a la siguiente pantalla.", color = Gris, textAlign = TextAlign.Center)
+            Text(
+                if (esperandoElegido) "Esperando a que $elegidoNombre acepte…" else "Buscando un profesional disponible…",
+                fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            )
+            Text("Tema: " + (s?.tema ?: estado.temaElegido ?: ""), color = Gris)
+            Text(
+                if (esperandoElegido) "Tu solicitud le llegó solo a $elegidoNombre. Si no responde en un minuto, podrás elegir a otro."
+                else "Tu solicitud ya les llegó a los orientadores disponibles. En cuanto uno la acepte, pasas a la siguiente pantalla.",
+                color = Gris, textAlign = TextAlign.Center,
+            )
+        }
+        if (esperandoElegido) {
+            BotonSecundario("No esperar: pasar al primero disponible") { estado.cambiarOrientadorElegido(null) }
         }
     }
 }
@@ -358,6 +493,9 @@ fun PantallaAsignado(estado: EstadoApp) {
                 Column {
                     Text(o.orientadorNombre, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     Text(o.orientadorProfesion, color = Gris)
+                    estado.orientadorAsignado?.let { a ->
+                        Text(a.textoCalificacion + " · " + a.sesiones + " sesiones", color = Ambar, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
             FilaValor("Tarjeta profesional", o.orientadorTarjeta)

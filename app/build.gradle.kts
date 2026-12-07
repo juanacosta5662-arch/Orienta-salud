@@ -12,8 +12,8 @@ android {
         applicationId = "co.orientasalud.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4-prototipo"
+        versionCode = 5
+        versionName = "0.5-prototipo"
         ndk {
             // Solo celulares reales (reduce el tamaño del APK)
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
