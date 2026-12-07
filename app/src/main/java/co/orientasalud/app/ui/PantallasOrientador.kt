@@ -135,6 +135,11 @@ fun PantallaNuevaSolicitud(estado: EstadoApp) {
             modifier = Modifier.fillMaxWidth(),
         )
         Text("Tienes $segundos segundos para aceptar", color = Gris)
+        if (s.orientadorElegidoId.isNotEmpty()) {
+            Tarjeta(fondo = VerdeClaro) {
+                Text("⭐ Este usuario te eligió a ti", color = VerdeOscuro, fontWeight = FontWeight.SemiBold)
+            }
+        }
         Tarjeta {
             Text(s.tema, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(s.usuarioNombre + " · " + s.usuarioDocumento, fontWeight = FontWeight.SemiBold)

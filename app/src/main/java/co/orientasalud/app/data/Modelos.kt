@@ -63,7 +63,14 @@ data class Solicitud(
     val senalesAlarma: String,
     val servicioRecomendado: String,
     val calificacion: Int,
+    val orientadorElegidoId: String = "",
+    val orientadorElegidoNombre: String = "",
+    val rechazadaPor: List<String> = emptyList(),
 ) {
+    /** El usuario eligió un orientador y ese orientador rechazó o dejó pasar la solicitud. */
+    val elegidoNoPudo: Boolean
+        get() = estado == EstadoSolicitud.BUSCANDO && orientadorElegidoId.isNotEmpty() && orientadorElegidoId in rechazadaPor
+
     val fecha: String get() = creada?.let { formatoFecha.format(it).replace(".", "") } ?: "—"
     val hora: String get() = (inicio ?: creada)?.let { formatoHora.format(it) } ?: "—"
 
@@ -101,6 +108,50 @@ fun DocumentSnapshot.aSolicitud(): Solicitud = Solicitud(
     senalesAlarma = getString("senalesAlarma") ?: "",
     servicioRecomendado = getString("servicioRecomendado") ?: "Ninguno",
     calificacion = getLong("calificacion")?.toInt() ?: 0,
+    orientadorElegidoId = getString("orientadorElegidoId") ?: "",
+    orientadorElegidoNombre = getString("orientadorElegidoNombre") ?: "",
+    rechazadaPor = (get("rechazadaPor") as? List<*>).orEmpty().filterIsInstance<String>(),
+)
+
+/**
+ * Perfil público de un orientador (colección "orientadores"): lo que el usuario ve
+ * al elegir con quién hablar. Lo mantiene al día la app del propio orientador.
+ */
+data class Orientador(
+    val uid: String,
+    val nombre: String,
+    val profesion: String,
+    val tarjeta: String,
+    val disponible: Boolean,
+    val enSesion: Boolean,
+    val ultimaSenal: Date?,
+    val promedio: Double,
+    val calificaciones: Int,
+    val sesiones: Int,
+) {
+    val iniciales: String get() = iniciales(nombre)
+
+    /** Conectado de verdad: disponible, sin sesión en curso y con señal de vida en los últimos 3 minutos. */
+    fun libreAhora(ahora: Date = Date()): Boolean =
+        disponible && !enSesion && ultimaSenal != null && ahora.time - ultimaSenal.time < 3 * 60_000L
+
+    /** Ej.: "4,8 ★ (12)" o "Nuevo" si aún no tiene calificaciones. */
+    val textoCalificacion: String
+        get() = if (calificaciones == 0) "Nuevo" else
+            String.format(Locale("es", "CO"), "%.1f ★ (%d)", promedio, calificaciones)
+}
+
+fun DocumentSnapshot.aOrientador(): Orientador = Orientador(
+    uid = id,
+    nombre = getString("nombre") ?: "",
+    profesion = getString("profesion") ?: "",
+    tarjeta = getString("tarjeta") ?: "",
+    disponible = getBoolean("disponible") ?: false,
+    enSesion = getBoolean("enSesion") ?: false,
+    ultimaSenal = getTimestamp("ultimaSenal")?.toDate(),
+    promedio = getDouble("promedio") ?: 0.0,
+    calificaciones = getLong("calificaciones")?.toInt() ?: 0,
+    sesiones = getLong("sesiones")?.toInt() ?: 0,
 )
 
 @Suppress("unused")

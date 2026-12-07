@@ -16,6 +16,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
@@ -27,7 +29,7 @@ enum class Pantalla {
     Cargando, SinConfigurar, Ingreso, Registro,
 
     // Usuario (U2-U10 de las maquetas)
-    Alcance, InicioUsuario, Tema, Alarma, Pago, Buscando, Asignado, Sesion, EsperandoResumen, Resumen, Calificar,
+    Alcance, InicioUsuario, Tema, Alarma, ElegirOrientador, Pago, Buscando, Asignado, Sesion, EsperandoResumen, Resumen, Calificar,
 
     // Orientador (O2-O6 de las maquetas)
     InicioOrientador, NuevaSolicitud, SesionOrientador, EscribirResumen, Ganancias,
@@ -43,6 +45,7 @@ class EstadoApp : ViewModel() {
     private val db: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
     private val solicitudes get() = db.collection("solicitudes")
     private val usuarios get() = db.collection("usuarios")
+    private val orientadores get() = db.collection("orientadores")
 
     var pantalla by mutableStateOf(Pantalla.Cargando)
         private set
@@ -63,6 +66,16 @@ class EstadoApp : ViewModel() {
         private set
     val historialUsuario = mutableStateListOf<Solicitud>()
 
+    /** Orientadores con el interruptor "disponible" encendido (la pantalla filtra los que siguen conectados). */
+    val orientadoresConectados = mutableStateListOf<Orientador>()
+
+    /** El orientador que el usuario eligió. null = "el primero disponible". */
+    var orientadorElegido by mutableStateOf<Orientador?>(null)
+
+    /** Perfil público del orientador asignado (para mostrar su calificación). */
+    var orientadorAsignado by mutableStateOf<Orientador?>(null)
+        private set
+
     // ----- Orientador -----
     var disponible by mutableStateOf(false)
         private set
@@ -77,6 +90,11 @@ class EstadoApp : ViewModel() {
     private var escuchaHistorial: ListenerRegistration? = null
     private var escuchaSolicitud: ListenerRegistration? = null
     private var escuchaPendientes: ListenerRegistration? = null
+    private var escuchaPendientesElegido: ListenerRegistration? = null
+    private var escuchaOrientadores: ListenerRegistration? = null
+    private var latido: Job? = null
+    private var pendientesGenerales = emptyList<Solicitud>()
+    private var pendientesParaMi = emptyList<Solicitud>()
 
     init {
         if (!ConfigFirebase.configurado) {
@@ -99,7 +117,9 @@ class EstadoApp : ViewModel() {
             Pantalla.Alcance, Pantalla.InicioUsuario, Pantalla.InicioOrientador -> return false
             Pantalla.Registro -> Pantalla.Ingreso
             Pantalla.Tema, Pantalla.Alarma -> Pantalla.InicioUsuario
-            Pantalla.Pago -> Pantalla.Tema
+            Pantalla.ElegirOrientador ->
+                if (solicitudActiva?.estado == EstadoSolicitud.BUSCANDO) Pantalla.Buscando else Pantalla.Tema
+            Pantalla.Pago -> Pantalla.ElegirOrientador
             // En medio de una solicitud o sesión no se sale con "atrás".
             Pantalla.Buscando, Pantalla.Asignado, Pantalla.Sesion, Pantalla.EsperandoResumen,
             Pantalla.Calificar, Pantalla.NuevaSolicitud, Pantalla.SesionOrientador,
@@ -137,6 +157,20 @@ class EstadoApp : ViewModel() {
             "creado" to FieldValue.serverTimestamp(),
         )
         usuarios.document(uid).set(datos).await()
+        if (rol == Rol.ORIENTADOR) {
+            orientadores.document(uid).set(
+                mapOf(
+                    "nombre" to nombre.trim(),
+                    "profesion" to profesion,
+                    "tarjeta" to tarjeta.trim(),
+                    "disponible" to false,
+                    "enSesion" to false,
+                    "promedio" to 0.0,
+                    "calificaciones" to 0,
+                    "sesiones" to 0,
+                ),
+            ).await()
+        }
         cargarPerfilAhora(uid)
     }
 
@@ -152,6 +186,19 @@ class EstadoApp : ViewModel() {
         }
         val p = doc.aPerfil()
         perfil = p
+        if (p.esOrientador) {
+            // Cuentas creadas antes de la v0.5 no tenían perfil público: se crea o actualiza aquí.
+            orientadores.document(p.uid).set(
+                mapOf(
+                    "nombre" to p.nombre,
+                    "profesion" to p.profesion,
+                    "tarjeta" to p.tarjetaProfesional,
+                    "disponible" to false,
+                    "enSesion" to false,
+                ),
+                SetOptions.merge(),
+            )
+        }
         empezarEscuchas(p)
         pantalla = when {
             p.esOrientador -> Pantalla.InicioOrientador
@@ -172,6 +219,12 @@ class EstadoApp : ViewModel() {
         escuchaHistorial?.remove()
         escuchaSolicitud?.remove()
         escuchaPendientes?.remove()
+        escuchaPendientesElegido?.remove()
+        escuchaOrientadores?.remove()
+        latido?.cancel()
+        orientadoresConectados.clear()
+        orientadorElegido = null
+        orientadorAsignado = null
         historialUsuario.clear()
         registros.clear()
         pendientes.clear()
@@ -197,8 +250,41 @@ class EstadoApp : ViewModel() {
                 if (snap != null) {
                     lista.clear()
                     lista.addAll(snap.documents.map { it.aSolicitud() }.sortedByDescending { it.creada })
+                    if (p.esOrientador) publicarEstadisticas(p.uid)
                 }
             }
+        if (!p.esOrientador) escucharOrientadores()
+    }
+
+    /** El usuario ve en tiempo real qué orientadores tienen el interruptor encendido. */
+    private fun escucharOrientadores() {
+        escuchaOrientadores?.remove()
+        escuchaOrientadores = orientadores
+            .whereEqualTo("disponible", true)
+            .addSnapshotListener { snap, e ->
+                if (e != null) {
+                    error = traducir(e)
+                    return@addSnapshotListener
+                }
+                if (snap != null) {
+                    orientadoresConectados.clear()
+                    orientadoresConectados.addAll(snap.documents.map { it.aOrientador() })
+                }
+            }
+    }
+
+    /** El orientador publica su calificación promedio y número de sesiones, calculados de su registro. */
+    private fun publicarEstadisticas(uid: String) {
+        val calificadas = registros.filter { it.calificacion > 0 }
+        val promedio = if (calificadas.isEmpty()) 0.0 else calificadas.map { it.calificacion }.average()
+        orientadores.document(uid).set(
+            mapOf(
+                "promedio" to promedio,
+                "calificaciones" to calificadas.size,
+                "sesiones" to registros.size,
+            ),
+            SetOptions.merge(),
+        )
     }
 
     // ================================================================ Usuario
@@ -206,6 +292,7 @@ class EstadoApp : ViewModel() {
     fun nuevaOrientacion() {
         temaElegido = null
         inquietud = ""
+        orientadorElegido = null
         pantalla = Pantalla.Tema
     }
 
@@ -221,6 +308,8 @@ class EstadoApp : ViewModel() {
             "estado" to EstadoSolicitud.BUSCANDO,
             "orientadorId" to "",
             "rechazadaPor" to emptyList<String>(),
+            "orientadorElegidoId" to (orientadorElegido?.uid ?: ""),
+            "orientadorElegidoNombre" to (orientadorElegido?.nombre ?: ""),
             "metodoPago" to metodoPago,
             "precio" to PRECIO_SESION,
             "creada" to FieldValue.serverTimestamp(),
@@ -228,6 +317,35 @@ class EstadoApp : ViewModel() {
         val ref = solicitudes.add(datos).await()
         escucharSolicitud(ref.id)
         pantalla = Pantalla.Buscando
+    }
+
+    /**
+     * Mientras se busca: cambia a quién va la solicitud.
+     * null = la ve cualquier orientador disponible (el primero que acepte).
+     */
+    fun cambiarOrientadorElegido(o: Orientador?) {
+        val s = solicitudActiva ?: return
+        if (s.estado != EstadoSolicitud.BUSCANDO) return
+        orientadorElegido = o
+        solicitudes.document(s.id).update(
+            mapOf(
+                "orientadorElegidoId" to (o?.uid ?: ""),
+                "orientadorElegidoNombre" to (o?.nombre ?: ""),
+            ),
+        )
+        aviso = if (o == null) "Ahora tu solicitud les llega a todos los orientadores disponibles."
+        else "Enviamos tu solicitud a " + o.nombre + "."
+        pantalla = Pantalla.Buscando
+    }
+
+    /** En el paso de elegir: guarda la elección y sigue al pago, o cambia la solicitud si ya se pagó. */
+    fun confirmarOrientador(o: Orientador?) {
+        if (solicitudActiva?.estado == EstadoSolicitud.BUSCANDO) {
+            cambiarOrientadorElegido(o)
+        } else {
+            orientadorElegido = o
+            ir(Pantalla.Pago)
+        }
     }
 
     fun cancelarBusqueda() {
@@ -262,6 +380,7 @@ class EstadoApp : ViewModel() {
         escuchaSolicitud?.remove()
         solicitudActiva = null
         resumenVisto = null
+        orientadorAsignado = null
         aviso = "¡Gracias por calificar!"
         pantalla = Pantalla.InicioUsuario
     }
@@ -277,26 +396,58 @@ class EstadoApp : ViewModel() {
         val p = perfil ?: return
         disponible = activo
         usuarios.document(p.uid).set(mapOf("disponible" to activo), SetOptions.merge())
+        orientadores.document(p.uid).set(
+            mapOf("disponible" to activo, "enSesion" to false, "ultimaSenal" to FieldValue.serverTimestamp()),
+            SetOptions.merge(),
+        )
         escuchaPendientes?.remove()
+        escuchaPendientesElegido?.remove()
+        latido?.cancel()
+        pendientesGenerales = emptyList()
+        pendientesParaMi = emptyList()
         pendientes.clear()
         if (!activo) return
-        escuchaPendientes = solicitudes
-            .whereEqualTo("estado", EstadoSolicitud.BUSCANDO)
+
+        // Cada minuto la app avisa "sigo conectado". Si se cierra, el usuario deja de verlo a los 3 minutos.
+        latido = viewModelScope.launch {
+            while (true) {
+                delay(60_000)
+                orientadores.document(p.uid).set(
+                    mapOf("ultimaSenal" to FieldValue.serverTimestamp()), SetOptions.merge(),
+                )
+            }
+        }
+
+        val base = solicitudes.whereEqualTo("estado", EstadoSolicitud.BUSCANDO)
+        // Solicitudes para "el primero disponible".
+        escuchaPendientes = base.whereEqualTo("orientadorElegidoId", "")
             .addSnapshotListener { snap, e ->
                 if (e != null) {
                     error = traducir(e)
                     return@addSnapshotListener
                 }
-                val nuevas = snap?.documents.orEmpty()
-                    .filter { doc ->
-                        val rechazadaPor = (doc.get("rechazadaPor") as? List<*>).orEmpty()
-                        doc.id !in rechazadas && p.uid !in rechazadaPor
-                    }
-                    .map { it.aSolicitud() }
-                    .sortedBy { it.creada ?: Date() }
-                pendientes.clear()
-                pendientes.addAll(nuevas)
+                pendientesGenerales = snap?.documents.orEmpty().map { it.aSolicitud() }
+                juntarPendientes(p.uid)
             }
+        // Solicitudes de usuarios que me eligieron a mí.
+        escuchaPendientesElegido = base.whereEqualTo("orientadorElegidoId", p.uid)
+            .addSnapshotListener { snap, e ->
+                if (e != null) {
+                    error = traducir(e)
+                    return@addSnapshotListener
+                }
+                pendientesParaMi = snap?.documents.orEmpty().map { it.aSolicitud() }
+                juntarPendientes(p.uid)
+            }
+    }
+
+    /** Une las dos listas: primero las que me eligieron a mí, luego las generales por orden de llegada. */
+    private fun juntarPendientes(uid: String) {
+        val visibles = { s: Solicitud -> s.id !in rechazadas && uid !in s.rechazadaPor }
+        val nuevas = pendientesParaMi.filter(visibles).sortedBy { it.creada ?: Date() } +
+            pendientesGenerales.filter(visibles).sortedBy { it.creada ?: Date() }
+        pendientes.clear()
+        pendientes.addAll(nuevas)
     }
 
     fun verSolicitud(s: Solicitud) {
@@ -342,6 +493,7 @@ class EstadoApp : ViewModel() {
                     )
                     true
                 }.await()
+                orientadores.document(p.uid).set(mapOf("enSesion" to true), SetOptions.merge())
                 escucharSolicitud(s.id)
                 pantalla = Pantalla.SesionOrientador
             } catch (e: Exception) {
@@ -381,6 +533,7 @@ class EstadoApp : ViewModel() {
         ).await()
         escuchaSolicitud?.remove()
         solicitudOrientador = null
+        perfil?.let { orientadores.document(it.uid).set(mapOf("enSesion" to false), SetOptions.merge()) }
         aviso = "Resumen enviado y guardado en tu registro. Ganaste " + pesos(GANANCIA_ORIENTADOR) + "."
         pantalla = Pantalla.InicioOrientador
     }
@@ -413,8 +566,10 @@ class EstadoApp : ViewModel() {
     private fun alCambiarComoUsuario(s: Solicitud) {
         solicitudActiva = s
         when (s.estado) {
-            EstadoSolicitud.ASIGNADA ->
+            EstadoSolicitud.ASIGNADA -> {
+                if (orientadorAsignado?.uid != s.orientadorId) cargarOrientadorAsignado(s.orientadorId)
                 if (pantalla == Pantalla.Buscando) pantalla = Pantalla.Asignado
+            }
             EstadoSolicitud.RESUMEN_PENDIENTE ->
                 if (pantalla == Pantalla.Sesion || pantalla == Pantalla.Asignado) {
                     aviso = "El orientador terminó la sesión."
@@ -425,6 +580,13 @@ class EstadoApp : ViewModel() {
                     resumenVisto = s
                     pantalla = Pantalla.Resumen
                 }
+        }
+    }
+
+    private fun cargarOrientadorAsignado(uid: String) {
+        if (uid.isEmpty()) return
+        orientadores.document(uid).get().addOnSuccessListener { doc ->
+            if (doc.exists()) orientadorAsignado = doc.aOrientador()
         }
     }
 
