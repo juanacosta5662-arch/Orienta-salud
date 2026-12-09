@@ -34,6 +34,9 @@ import co.orientasalud.app.ui.PantallaSesion
 import co.orientasalud.app.ui.PantallaSesionOrientador
 import co.orientasalud.app.ui.PantallaTema
 import co.orientasalud.app.ui.TemaOrientaSalud
+import co.orientasalud.app.ui.PantallaAdmin
+import co.orientasalud.app.ui.PantallaAdminDetalle
+import co.orientasalud.app.ui.PantallaMiVerificacion
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,5 +87,8 @@ private fun Pantallas(estado: EstadoApp) {
         Pantalla.Ganancias -> PantallaGanancias(estado)
         Pantalla.RegistroSesiones -> PantallaRegistroSesiones(estado)
         Pantalla.DetalleRegistro -> PantallaDetalleRegistro(estado)
+        Pantalla.MiVerificacion -> PantallaMiVerificacion(estado)
+        Pantalla.Admin -> PantallaAdmin(estado)
+        Pantalla.AdminDetalle -> PantallaAdminDetalle(estado)
     }
 }

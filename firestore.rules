@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Reglas de seguridad de Orienta Salud (prototipo v0.5).
+// Reglas de seguridad de Orienta Salud (prototipo v0.6: validación de orientadores).
 // Copiar en Firebase > Firestore Database > Reglas > Publicar.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -13,16 +13,64 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol == 'orientador';
     }
 
+    // Administrador = su UID está en la colección "admins" (se agrega a mano en la consola).
+    function esAdmin() {
+      return conectado() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Orientador aprobado por el administrador y con la validación anual al día.
+    function esOrientadorActivo() {
+      let o = get(/databases/$(database)/documents/orientadores/$(request.auth.uid)).data;
+      return o.get('verificado', false) == true && o.get('verificadoHasta', request.time) > request.time;
+    }
+
+    // Cada administrador solo puede comprobar su propia entrada. Nadie la cambia desde la app.
+    match /admins/{uid} {
+      allow read: if conectado() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
     // Cada persona solo ve y edita su propio perfil.
     match /usuarios/{uid} {
       allow read, write: if conectado() && request.auth.uid == uid;
     }
 
     // Perfil público de cada orientador (nombre, profesión, calificación, si está conectado).
-    // Lo ve cualquier persona con sesión; solo lo edita el propio orientador.
+    // El orientador edita su perfil, pero "verificado" y "verificadoHasta" solo los cambia el administrador.
     match /orientadores/{uid} {
       allow read: if conectado();
-      allow write: if conectado() && request.auth.uid == uid && esOrientador();
+      allow create: if conectado() && request.auth.uid == uid && esOrientador() &&
+        request.resource.data.get('verificado', false) == false &&
+        !('verificadoHasta' in request.resource.data);
+      allow update: if conectado() && request.auth.uid == uid && esOrientador() &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verificado', 'verificadoHasta']);
+      allow create, update: if esAdmin();
+    }
+
+    // Solicitud de validación de cada orientador. La ven solo el dueño y el administrador.
+    // El dueño solo puede enviarla "pendiente" y con sus datos; la decisión la escribe el administrador.
+    match /verificaciones/{uid} {
+      allow read: if conectado() && (request.auth.uid == uid || esAdmin());
+      allow create: if conectado() && request.auth.uid == uid &&
+        request.resource.data.estado == 'pendiente' &&
+        request.resource.data.keys().hasOnly(['nombre', 'documento', 'profesion', 'tarjeta', 'correo', 'estado', 'enviada']);
+      allow update: if conectado() && request.auth.uid == uid &&
+        request.resource.data.estado == 'pendiente' &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['nombre', 'documento', 'profesion', 'tarjeta', 'correo', 'estado', 'enviada']) &&
+        // Un perfil aprobado solo se reenvía para renovarlo en los últimos 30 días o ya vencido.
+        (resource.data.estado != 'aprobado' ||
+          resource.data.get('vence', request.time) < request.time + duration.value(30, 'd'));
+      allow create, update: if esAdmin();
+      allow delete: if false;
+    }
+
+    // Documentos del orientador (hoja de vida, cédula, diploma o tarjeta).
+    // Datos personales sensibles: solo el dueño y el administrador los pueden ver.
+    match /documentos/{uid}/archivos/{tipo} {
+      allow read: if conectado() && (request.auth.uid == uid || esAdmin());
+      allow write: if conectado() && request.auth.uid == uid &&
+        tipo in ['hoja_de_vida', 'identidad', 'titulo'];
     }
 
     // Solicitudes de orientación = registros de sesión.
@@ -30,12 +78,12 @@ service cloud.firestore {
       // El usuario crea solicitudes a su nombre.
       allow create: if conectado() && request.resource.data.usuarioId == request.auth.uid;
 
-      // Las ven: quien la pidió, el orientador asignado y, mientras se busca, los orientadores
+      // Las ven: quien la pidió, el orientador asignado y, mientras se busca, los orientadores validados
       // (si el usuario eligió a uno, solo ese orientador).
       allow read: if conectado() && (
         resource.data.usuarioId == request.auth.uid ||
         resource.data.orientadorId == request.auth.uid ||
-        (resource.data.estado == 'buscando' && esOrientador() &&
+        (resource.data.estado == 'buscando' && esOrientadorActivo() &&
           (resource.data.orientadorElegidoId == '' || resource.data.orientadorElegidoId == request.auth.uid))
       );
 
@@ -43,7 +91,7 @@ service cloud.firestore {
       allow update: if conectado() && (
         resource.data.usuarioId == request.auth.uid ||
         resource.data.orientadorId == request.auth.uid ||
-        (resource.data.estado == 'buscando' && esOrientador() &&
+        (resource.data.estado == 'buscando' && esOrientadorActivo() &&
           (resource.data.orientadorElegidoId == '' || resource.data.orientadorElegidoId == request.auth.uid))
       );
       allow delete: if false;

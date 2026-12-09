@@ -12,8 +12,8 @@ android {
         applicationId = "co.orientasalud.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.5-prototipo"
+        versionCode = 6
+        versionName = "0.6-prototipo"
         ndk {
             // Solo celulares reales (reduce el tamaño del APK)
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -59,6 +59,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // Firebase: cuentas (Authentication) y base de datos en tiempo real (Firestore)

@@ -162,6 +162,7 @@ fun PantallaInicioUsuario(estado: EstadoApp) {
                 }
             }
         }
+        if (estado.perfil?.esAdmin == true) BotonSecundario("Validar orientadores (administrador)") { estado.abrirAdmin() }
         Tarjeta(fondo = RojoClaro) {
             Text("¿Es una emergencia? Llama al 123.", color = Rojo, fontWeight = FontWeight.SemiBold)
         }

@@ -4,22 +4,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -34,18 +41,23 @@ enum class Pantalla {
     // Orientador (O2-O6 de las maquetas)
     InicioOrientador, NuevaSolicitud, SesionOrientador, EscribirResumen, Ganancias,
     RegistroSesiones, DetalleRegistro,
+
+    // Validación de orientadores (v0.6)
+    MiVerificacion, Admin, AdminDetalle,
 }
 
 /**
  * Cerebro de la app: guarda qué pantalla se ve y habla con Firebase
  * (Authentication para las cuentas y Firestore para solicitudes y registros).
  */
-class EstadoApp : ViewModel() {
+class EstadoApp(app: Application) : AndroidViewModel(app) {
     private val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
     private val db: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
     private val solicitudes get() = db.collection("solicitudes")
     private val usuarios get() = db.collection("usuarios")
     private val orientadores get() = db.collection("orientadores")
+    private val verificaciones get() = db.collection("verificaciones")
+    private fun archivosDe(uid: String) = db.collection("documentos").document(uid).collection("archivos")
 
     var pantalla by mutableStateOf(Pantalla.Cargando)
         private set
@@ -87,6 +99,32 @@ class EstadoApp : ViewModel() {
         private set
     private val rechazadas = mutableSetOf<String>()
 
+    // ----- Validación del orientador -----
+    /** Mi solicitud de validación (null = aún no la he enviado). */
+    var miVerificacion by mutableStateOf<Verificacion?>(null)
+        private set
+    /** Mi perfil público: dice si el administrador me aprobó y hasta cuándo. */
+    var miPerfilPublico by mutableStateOf<Orientador?>(null)
+        private set
+    val misDocumentos = mutableStateListOf<DocumentoSubido>()
+    /** Tipo de documento que se está subiendo en este momento. */
+    var subiendo by mutableStateOf<TipoDocumento?>(null)
+        private set
+
+    // ----- Administrador -----
+    val listaVerificaciones = mutableStateListOf<Verificacion>()
+    var verificacionVista by mutableStateOf<Verificacion?>(null)
+        private set
+    /** Documentos del orientador que el administrador está revisando, ya listos para verse. */
+    val documentosVistos = mutableStateListOf<Pair<DocumentoSubido, List<Bitmap>>>()
+    var cargandoDocumentos by mutableStateOf(false)
+        private set
+
+    private var escuchaMiVerificacion: ListenerRegistration? = null
+    private var escuchaMiPerfilPublico: ListenerRegistration? = null
+    private var escuchaMisDocumentos: ListenerRegistration? = null
+    private var escuchaAdmin: ListenerRegistration? = null
+
     private var escuchaHistorial: ListenerRegistration? = null
     private var escuchaSolicitud: ListenerRegistration? = null
     private var escuchaPendientes: ListenerRegistration? = null
@@ -127,6 +165,9 @@ class EstadoApp : ViewModel() {
             Pantalla.Resumen -> Pantalla.InicioUsuario
             Pantalla.Ganancias, Pantalla.RegistroSesiones -> Pantalla.InicioOrientador
             Pantalla.DetalleRegistro -> Pantalla.RegistroSesiones
+            Pantalla.MiVerificacion -> if (orientadorHabilitado) Pantalla.InicioOrientador else return false
+            Pantalla.Admin -> inicio()
+            Pantalla.AdminDetalle -> Pantalla.Admin
         }
         pantalla = anterior
         return true
@@ -168,6 +209,7 @@ class EstadoApp : ViewModel() {
                     "promedio" to 0.0,
                     "calificaciones" to 0,
                     "sesiones" to 0,
+                    "verificado" to false,
                 ),
             ).await()
         }
@@ -184,7 +226,13 @@ class EstadoApp : ViewModel() {
             error = "No encontramos tu perfil. Crea la cuenta de nuevo."
             return
         }
-        val p = doc.aPerfil()
+        // ¿Es administrador? Solo el dueño puede leer su propia entrada en "admins".
+        val esAdmin = try {
+            db.collection("admins").document(uid).get().await().exists()
+        } catch (_: Exception) {
+            false
+        }
+        val p = doc.aPerfil().copy(esAdmin = esAdmin)
         perfil = p
         if (p.esOrientador) {
             // Cuentas creadas antes de la v0.5 no tenían perfil público: se crea o actualiza aquí.
@@ -198,9 +246,16 @@ class EstadoApp : ViewModel() {
                 ),
                 SetOptions.merge(),
             )
+            miPerfilPublico = try {
+                orientadores.document(p.uid).get().await().takeIf { it.exists() }?.aOrientador()
+            } catch (_: Exception) {
+                null
+            }
+            escucharMiValidacion(p.uid)
         }
         empezarEscuchas(p)
         pantalla = when {
+            p.esOrientador && !orientadorHabilitado -> Pantalla.MiVerificacion
             p.esOrientador -> Pantalla.InicioOrientador
             !p.aceptoAlcance -> Pantalla.Alcance
             else -> Pantalla.InicioUsuario
@@ -221,7 +276,17 @@ class EstadoApp : ViewModel() {
         escuchaPendientes?.remove()
         escuchaPendientesElegido?.remove()
         escuchaOrientadores?.remove()
+        escuchaMiVerificacion?.remove()
+        escuchaMiPerfilPublico?.remove()
+        escuchaMisDocumentos?.remove()
+        escuchaAdmin?.remove()
         latido?.cancel()
+        miVerificacion = null
+        miPerfilPublico = null
+        misDocumentos.clear()
+        listaVerificaciones.clear()
+        verificacionVista = null
+        documentosVistos.clear()
         orientadoresConectados.clear()
         orientadorElegido = null
         orientadorAsignado = null
@@ -261,6 +326,7 @@ class EstadoApp : ViewModel() {
         escuchaOrientadores?.remove()
         escuchaOrientadores = orientadores
             .whereEqualTo("disponible", true)
+            .whereEqualTo("verificado", true)
             .addSnapshotListener { snap, e ->
                 if (e != null) {
                     error = traducir(e)
@@ -394,6 +460,11 @@ class EstadoApp : ViewModel() {
 
     fun cambiarDisponible(activo: Boolean) {
         val p = perfil ?: return
+        if (activo && !orientadorHabilitado) {
+            aviso = "Aún no puedes atender: tu validación no está aprobada o venció."
+            pantalla = Pantalla.MiVerificacion
+            return
+        }
         disponible = activo
         usuarios.document(p.uid).set(mapOf("disponible" to activo), SetOptions.merge())
         orientadores.document(p.uid).set(
@@ -412,6 +483,11 @@ class EstadoApp : ViewModel() {
         latido = viewModelScope.launch {
             while (true) {
                 delay(60_000)
+                if (!orientadorHabilitado) {
+                    aviso = "Tu validación venció. Actualiza tus documentos para seguir atendiendo."
+                    cambiarDisponible(false)
+                    break
+                }
                 orientadores.document(p.uid).set(
                     mapOf("ultimaSenal" to FieldValue.serverTimestamp()), SetOptions.merge(),
                 )
@@ -549,6 +625,219 @@ class EstadoApp : ViewModel() {
         val formato = SimpleDateFormat("yyyyMMdd", Locale.US)
         val hoy = formato.format(Date())
         return registros.count { r -> r.creada?.let { formato.format(it) } == hoy }
+    }
+
+    // ================================================================ Validación del orientador
+
+    /** Aprobado por el administrador y con la revisión anual al día. */
+    val orientadorHabilitado: Boolean get() = miPerfilPublico?.habilitado() == true
+
+    private fun inicio(): Pantalla = when {
+        perfil?.esOrientador == true && orientadorHabilitado -> Pantalla.InicioOrientador
+        perfil?.esOrientador == true -> Pantalla.MiVerificacion
+        else -> Pantalla.InicioUsuario
+    }
+
+    fun irAInicio() = ir(inicio())
+
+    private fun escucharMiValidacion(uid: String) {
+        escuchaMiVerificacion?.remove()
+        escuchaMiVerificacion = verificaciones.document(uid).addSnapshotListener { snap, _ ->
+            miVerificacion = snap?.takeIf { it.exists() }?.aVerificacion()
+        }
+        escuchaMiPerfilPublico?.remove()
+        escuchaMiPerfilPublico = orientadores.document(uid).addSnapshotListener { snap, _ ->
+            if (snap == null || !snap.exists()) return@addSnapshotListener
+            val antes = orientadorHabilitado
+            miPerfilPublico = snap.aOrientador()
+            val ahora = orientadorHabilitado
+            if (!antes && ahora && pantalla == Pantalla.MiVerificacion) {
+                aviso = "¡Tu validación fue aprobada! Ya puedes activarte y atender."
+                pantalla = Pantalla.InicioOrientador
+            }
+            if (antes && !ahora) {
+                if (disponible) cambiarDisponible(false)
+                if (pantalla == Pantalla.InicioOrientador) pantalla = Pantalla.MiVerificacion
+            }
+        }
+        escuchaMisDocumentos?.remove()
+        escuchaMisDocumentos = archivosDe(uid).addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            misDocumentos.clear()
+            misDocumentos.addAll(snap.documents.mapNotNull { it.aDocumentoSubido() })
+        }
+    }
+
+    private fun com.google.firebase.firestore.DocumentSnapshot.aDocumentoSubido(): DocumentoSubido? {
+        val tipo = TipoDocumento.de(id) ?: return null
+        return DocumentoSubido(
+            tipo = tipo,
+            nombreArchivo = getString("nombreArchivo") ?: "",
+            mime = getString("mime") ?: "",
+            tamanoKb = ((getBlob("datos")?.toBytes()?.size ?: 0) / 1024),
+            subido = getTimestamp("subido")?.toDate(),
+        )
+    }
+
+    /** Comprime la foto o revisa el PDF y lo guarda en Firestore. Solo lo ven el dueño y el administrador. */
+    fun subirDocumento(tipo: TipoDocumento, uri: Uri) {
+        val p = perfil ?: return
+        error = null
+        subiendo = tipo
+        viewModelScope.launch {
+            try {
+                val archivo = withContext(Dispatchers.IO) { Archivos.preparar(getApplication<Application>(), uri) }
+                archivosDe(p.uid).document(tipo.clave).set(
+                    mapOf(
+                        "tipo" to tipo.clave,
+                        "nombreArchivo" to archivo.nombre,
+                        "mime" to archivo.mime,
+                        "datos" to Blob.fromBytes(archivo.bytes),
+                        "subido" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+                aviso = tipo.titulo + " subido."
+            } catch (e: Archivos.ArchivoNoValido) {
+                error = e.message
+            } catch (e: Exception) {
+                error = traducir(e)
+            } finally {
+                subiendo = null
+            }
+        }
+    }
+
+    /** Puede enviar (o reenviar) sus documentos a revisión. */
+    val puedeEnviarARevision: Boolean
+        get() {
+            val v = miVerificacion
+            val completos = TipoDocumento.entries.all { t -> misDocumentos.any { it.tipo == t } }
+            val estadoPermite = v == null || v.estado != EstadoVerificacion.PENDIENTE &&
+                (v.estado != EstadoVerificacion.APROBADO || v.porVencer() || v.vencida())
+            return completos && estadoPermite
+        }
+
+    /** Corrige cédula, profesión o tarjeta (por ejemplo, después de un rechazo). */
+    fun corregirDatos(documento: String, profesion: String, tarjeta: String) = trabajar {
+        val p = perfil ?: return@trabajar
+        val nuevo = p.copy(documento = documento.trim(), profesion = profesion, tarjetaProfesional = tarjeta.trim())
+        usuarios.document(p.uid).set(
+            mapOf("documento" to nuevo.documento, "profesion" to nuevo.profesion, "tarjetaProfesional" to nuevo.tarjetaProfesional),
+            SetOptions.merge(),
+        ).await()
+        orientadores.document(p.uid).set(
+            mapOf("profesion" to nuevo.profesion, "tarjeta" to nuevo.tarjetaProfesional), SetOptions.merge(),
+        ).await()
+        perfil = nuevo
+        aviso = "Datos actualizados. Recuerda enviarlos a revisión."
+    }
+
+    fun enviarARevision() = trabajar {
+        val p = perfil ?: return@trabajar
+        verificaciones.document(p.uid).set(
+            mapOf(
+                "nombre" to p.nombre,
+                "documento" to p.documento,
+                "profesion" to p.profesion,
+                "tarjeta" to p.tarjetaProfesional,
+                "correo" to (auth.currentUser?.email ?: ""),
+                "estado" to EstadoVerificacion.PENDIENTE,
+                "enviada" to FieldValue.serverTimestamp(),
+            ),
+            SetOptions.merge(),
+        ).await()
+        aviso = "Documentos enviados. Te avisaremos aquí cuando los revisen."
+    }
+
+    // ================================================================ Administrador
+
+    fun abrirAdmin() {
+        if (perfil?.esAdmin != true) return
+        escuchaAdmin?.remove()
+        escuchaAdmin = verificaciones.addSnapshotListener { snap, e ->
+            if (e != null) {
+                error = traducir(e)
+                return@addSnapshotListener
+            }
+            listaVerificaciones.clear()
+            listaVerificaciones.addAll(snap?.documents.orEmpty().map { it.aVerificacion() })
+            verificacionVista?.let { v -> verificacionVista = listaVerificaciones.firstOrNull { it.uid == v.uid } ?: v }
+        }
+        ir(Pantalla.Admin)
+    }
+
+    fun verVerificacion(v: Verificacion) {
+        verificacionVista = v
+        documentosVistos.clear()
+        cargandoDocumentos = true
+        ir(Pantalla.AdminDetalle)
+        viewModelScope.launch {
+            try {
+                val docs = archivosDe(v.uid).get().await().documents
+                val listos = withContext(Dispatchers.Default) {
+                    docs.mapNotNull { d ->
+                        val info = d.aDocumentoSubido() ?: return@mapNotNull null
+                        val bytes = d.getBlob("datos")?.toBytes() ?: return@mapNotNull null
+                        info to try {
+                            Archivos.aImagenes(getApplication<Application>(), bytes, info.mime)
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }.sortedBy { it.first.tipo.ordinal }
+                }
+                if (verificacionVista?.uid == v.uid) documentosVistos.addAll(listos)
+            } catch (e: Exception) {
+                error = traducir(e)
+            } finally {
+                cargandoDocumentos = false
+            }
+        }
+    }
+
+    /**
+     * Guarda la decisión del administrador: quién, cuándo, qué revisó y el motivo.
+     * Aprobar da vigencia por un año; rechazar o suspender oculta al orientador de inmediato.
+     */
+    fun decidir(accion: String, revisado: List<String>, motivo: String) = trabajar {
+        val p = perfil ?: return@trabajar
+        val v = verificacionVista ?: return@trabajar
+        val ahora = Timestamp.now()
+        val aprobado = accion == EstadoVerificacion.APROBADO
+        val vence = Timestamp(Date(ahora.toDate().time + DIAS_VIGENCIA_VERIFICACION * 86_400_000L))
+        val datos = mutableMapOf<String, Any>(
+            "estado" to accion,
+            "motivo" to motivo.trim(),
+            "revisado" to revisado,
+            "revisadoPor" to p.uid,
+            "revisadoNombre" to p.nombre,
+            "revisadoEn" to FieldValue.serverTimestamp(),
+            "historial" to FieldValue.arrayUnion(
+                mapOf(
+                    "accion" to accion,
+                    "porUid" to p.uid,
+                    "porNombre" to p.nombre,
+                    "fecha" to ahora,
+                    "motivo" to motivo.trim(),
+                    "revisado" to revisado,
+                ),
+            ),
+        )
+        if (aprobado) datos["vence"] = vence
+        val lote = db.batch()
+        lote.set(verificaciones.document(v.uid), datos, SetOptions.merge())
+        lote.set(
+            orientadores.document(v.uid),
+            if (aprobado) mapOf("verificado" to true, "verificadoHasta" to vence)
+            else mapOf("verificado" to false, "disponible" to false),
+            SetOptions.merge(),
+        )
+        lote.commit().await()
+        aviso = when (accion) {
+            EstadoVerificacion.APROBADO -> v.nombre + " quedó aprobado hasta el " + fechaCorta(vence.toDate()) + "."
+            EstadoVerificacion.RECHAZADO -> "Rechazado. " + v.nombre.substringBefore(" ") + " verá el motivo en su app."
+            else -> v.nombre + " quedó suspendido."
+        }
+        pantalla = Pantalla.Admin
     }
 
     // ================================================================ Comunes

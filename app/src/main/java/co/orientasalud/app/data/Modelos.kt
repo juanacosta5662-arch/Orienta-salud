@@ -29,6 +29,8 @@ data class Perfil(
     val profesion: String = "",
     val tarjetaProfesional: String = "",
     val aceptoAlcance: Boolean = false,
+    /** Puede validar orientadores (tiene su UID en la colección "admins"). */
+    val esAdmin: Boolean = false,
 ) {
     val esOrientador: Boolean get() = rol == Rol.ORIENTADOR
 }
@@ -128,12 +130,20 @@ data class Orientador(
     val promedio: Double,
     val calificaciones: Int,
     val sesiones: Int,
+    /** Lo marca solo el administrador al aprobar los documentos. */
+    val verificado: Boolean = false,
+    /** Fecha en que vence la verificación (revisión anual). */
+    val verificadoHasta: Date? = null,
 ) {
     val iniciales: String get() = iniciales(nombre)
 
-    /** Conectado de verdad: disponible, sin sesión en curso y con señal de vida en los últimos 3 minutos. */
+    /** Aprobado por el administrador y con la verificación anual al día. */
+    fun habilitado(ahora: Date = Date()): Boolean =
+        verificado && verificadoHasta != null && verificadoHasta.after(ahora)
+
+    /** Conectado de verdad: verificado, disponible, sin sesión en curso y con señal de vida en los últimos 3 minutos. */
     fun libreAhora(ahora: Date = Date()): Boolean =
-        disponible && !enSesion && ultimaSenal != null && ahora.time - ultimaSenal.time < 3 * 60_000L
+        habilitado(ahora) && disponible && !enSesion && ultimaSenal != null && ahora.time - ultimaSenal.time < 3 * 60_000L
 
     /** Ej.: "4,8 ★ (12)" o "Nuevo" si aún no tiene calificaciones. */
     val textoCalificacion: String
@@ -152,6 +162,8 @@ fun DocumentSnapshot.aOrientador(): Orientador = Orientador(
     promedio = getDouble("promedio") ?: 0.0,
     calificaciones = getLong("calificaciones")?.toInt() ?: 0,
     sesiones = getLong("sesiones")?.toInt() ?: 0,
+    verificado = getBoolean("verificado") ?: false,
+    verificadoHasta = getTimestamp("verificadoHasta")?.toDate(),
 )
 
 @Suppress("unused")
