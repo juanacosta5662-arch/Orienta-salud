@@ -72,7 +72,10 @@ fun PantallaMiVerificacion(estado: EstadoApp) {
     PantallaBase(
         titulo = "Validación de tu perfil",
         alVolver = if (habilitado) { { estado.irAInicio() } } else null,
-        acciones = { BotonSalir(estado) },
+        acciones = {
+            if (p.esAdmin) TextButton(onClick = { estado.abrirAdmin() }) { Text("Admin", color = Color.White) }
+            BotonSalir(estado)
+        },
         abajo = {
             if (estado.ocupado) {
                 CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
@@ -167,7 +170,28 @@ fun PantallaMiVerificacion(estado: EstadoApp) {
             "Tus documentos solo los ven tú y el administrador que valida los perfiles. Se tratan según la Ley 1581 de 2012.",
             fontSize = 13.sp, color = Gris,
         )
-        if (p.esAdmin) BotonSecundario("Validar orientadores (administrador)") { estado.abrirAdmin() }
+        if (p.esAdmin) {
+            BotonPrincipal("Validar orientadores (administrador)", color = VerdeOscuro) { estado.abrirAdmin() }
+        } else {
+            // Para quien administra la app: comprobar de nuevo sin cerrar sesión.
+            val portapapeles = LocalClipboardManager.current
+            Tarjeta {
+                Etiqueta("¿Administras la app?")
+                Text("Tu código de usuario (UID):", fontSize = 13.sp, color = Gris)
+                Text(estado.miUid, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        portapapeles.setText(AnnotatedString(estado.miUid))
+                        estado.aviso = "Código copiado."
+                    }, modifier = Modifier.weight(1f)) { Text("Copiar código") }
+                    OutlinedButton(
+                        onClick = { estado.comprobarAdmin() },
+                        enabled = !estado.ocupado,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Soy administrador") }
+                }
+            }
+        }
     }
 }
 

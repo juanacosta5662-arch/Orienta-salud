@@ -751,6 +751,36 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
 
     // ================================================================ Administrador
 
+    /** Código de la cuenta (UID): es el que va como ID del documento en la colección "admins". */
+    val miUid: String get() = auth.currentUser?.uid ?: ""
+
+    /**
+     * Vuelve a preguntar a Firebase si esta cuenta es administradora (sin cerrar sesión)
+     * y, si lo es, abre el panel. Si no, explica qué revisar.
+     */
+    fun comprobarAdmin() {
+        val p = perfil ?: return
+        error = null
+        ocupado = true
+        viewModelScope.launch {
+            try {
+                val doc = db.collection("admins").document(p.uid)
+                    .get(com.google.firebase.firestore.Source.SERVER).await()
+                if (doc.exists()) {
+                    perfil = p.copy(esAdmin = true)
+                    abrirAdmin()
+                } else {
+                    error = "Esta cuenta no está en la colección admins. En Firebase, el ID del documento debe ser exactamente: " + p.uid
+                }
+            } catch (e: Exception) {
+                error = "No se pudo comprobar si eres administrador (" + traducir(e) +
+                    "). Revisa que publicaste las reglas v0.6."
+            } finally {
+                ocupado = false
+            }
+        }
+    }
+
     fun abrirAdmin() {
         if (perfil?.esAdmin != true) return
         escuchaAdmin?.remove()
