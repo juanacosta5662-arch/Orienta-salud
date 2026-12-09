@@ -173,7 +173,7 @@ fun PantallaIngreso(estado: EstadoApp) {
                 }
             }
             Text(
-                "Prototipo v0.4. El pago todavía es simulado.",
+                "Prototipo v0.6.1. El pago todavía es simulado.",
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
@@ -227,7 +227,7 @@ fun PantallaRegistro(estado: EstadoApp) {
             }
         }
         Campo("Nombre completo", nombre) { nombre = it }
-        Campo("Documento (ej.: CC 1.020.456.789)", documento) { documento = it }
+        Campo(if (esOrientador) "Número de cédula" else "Documento (ej.: CC 1.020.456.789)", documento) { documento = it }
         Campo("Correo", correo, KeyboardType.Email) { correo = it }
         OutlinedTextField(
             value = clave,
@@ -246,7 +246,12 @@ fun PantallaRegistro(estado: EstadoApp) {
                 }
             }
             Campo("Número de tarjeta profesional", tarjeta) { tarjeta = it }
-            AvisoPrototipo("más adelante se verificará el registro en ReTHUS antes de poder atender.")
+            Tarjeta(fondo = VerdeClaro) {
+                Text("Antes de atender validamos tu perfil", fontWeight = FontWeight.SemiBold, color = VerdeOscuro)
+                Vineta("Después de crear la cuenta subes tu hoja de vida, tu cédula y tu diploma o tarjeta profesional.")
+                Vineta("Revisamos tu registro en ReTHUS y tus documentos.")
+                Vineta("Cuando lo aprobemos, apareces a los usuarios. La validación se renueva cada año.")
+            }
         }
         MensajeError(estado)
         Text(

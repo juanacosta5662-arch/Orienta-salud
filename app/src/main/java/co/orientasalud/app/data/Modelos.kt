@@ -29,6 +29,8 @@ data class Perfil(
     val profesion: String = "",
     val tarjetaProfesional: String = "",
     val aceptoAlcance: Boolean = false,
+    /** Puede validar orientadores (tiene su UID en la colección "admins"). */
+    val esAdmin: Boolean = false,
 ) {
     val esOrientador: Boolean get() = rol == Rol.ORIENTADOR
 }
@@ -63,7 +65,14 @@ data class Solicitud(
     val senalesAlarma: String,
     val servicioRecomendado: String,
     val calificacion: Int,
+    val orientadorElegidoId: String = "",
+    val orientadorElegidoNombre: String = "",
+    val rechazadaPor: List<String> = emptyList(),
 ) {
+    /** El usuario eligió un orientador y ese orientador rechazó o dejó pasar la solicitud. */
+    val elegidoNoPudo: Boolean
+        get() = estado == EstadoSolicitud.BUSCANDO && orientadorElegidoId.isNotEmpty() && orientadorElegidoId in rechazadaPor
+
     val fecha: String get() = creada?.let { formatoFecha.format(it).replace(".", "") } ?: "—"
     val hora: String get() = (inicio ?: creada)?.let { formatoHora.format(it) } ?: "—"
 
@@ -101,6 +110,60 @@ fun DocumentSnapshot.aSolicitud(): Solicitud = Solicitud(
     senalesAlarma = getString("senalesAlarma") ?: "",
     servicioRecomendado = getString("servicioRecomendado") ?: "Ninguno",
     calificacion = getLong("calificacion")?.toInt() ?: 0,
+    orientadorElegidoId = getString("orientadorElegidoId") ?: "",
+    orientadorElegidoNombre = getString("orientadorElegidoNombre") ?: "",
+    rechazadaPor = (get("rechazadaPor") as? List<*>).orEmpty().filterIsInstance<String>(),
+)
+
+/**
+ * Perfil público de un orientador (colección "orientadores"): lo que el usuario ve
+ * al elegir con quién hablar. Lo mantiene al día la app del propio orientador.
+ */
+data class Orientador(
+    val uid: String,
+    val nombre: String,
+    val profesion: String,
+    val tarjeta: String,
+    val disponible: Boolean,
+    val enSesion: Boolean,
+    val ultimaSenal: Date?,
+    val promedio: Double,
+    val calificaciones: Int,
+    val sesiones: Int,
+    /** Lo marca solo el administrador al aprobar los documentos. */
+    val verificado: Boolean = false,
+    /** Fecha en que vence la verificación (revisión anual). */
+    val verificadoHasta: Date? = null,
+) {
+    val iniciales: String get() = iniciales(nombre)
+
+    /** Aprobado por el administrador y con la verificación anual al día. */
+    fun habilitado(ahora: Date = Date()): Boolean =
+        verificado && verificadoHasta != null && verificadoHasta.after(ahora)
+
+    /** Conectado de verdad: verificado, disponible, sin sesión en curso y con señal de vida en los últimos 3 minutos. */
+    fun libreAhora(ahora: Date = Date()): Boolean =
+        habilitado(ahora) && disponible && !enSesion && ultimaSenal != null && ahora.time - ultimaSenal.time < 3 * 60_000L
+
+    /** Ej.: "4,8 ★ (12)" o "Nuevo" si aún no tiene calificaciones. */
+    val textoCalificacion: String
+        get() = if (calificaciones == 0) "Nuevo" else
+            String.format(Locale("es", "CO"), "%.1f ★ (%d)", promedio, calificaciones)
+}
+
+fun DocumentSnapshot.aOrientador(): Orientador = Orientador(
+    uid = id,
+    nombre = getString("nombre") ?: "",
+    profesion = getString("profesion") ?: "",
+    tarjeta = getString("tarjeta") ?: "",
+    disponible = getBoolean("disponible") ?: false,
+    enSesion = getBoolean("enSesion") ?: false,
+    ultimaSenal = getTimestamp("ultimaSenal")?.toDate(),
+    promedio = getDouble("promedio") ?: 0.0,
+    calificaciones = getLong("calificaciones")?.toInt() ?: 0,
+    sesiones = getLong("sesiones")?.toInt() ?: 0,
+    verificado = getBoolean("verificado") ?: false,
+    verificadoHasta = getTimestamp("verificadoHasta")?.toDate(),
 )
 
 @Suppress("unused")

@@ -43,6 +43,7 @@ import co.orientasalud.app.data.PRECIO_SESION
 import co.orientasalud.app.data.Pantalla
 import co.orientasalud.app.data.palabrasFueraDeAlcance
 import co.orientasalud.app.data.pesos
+import co.orientasalud.app.data.fechaCorta
 import co.orientasalud.app.data.serviciosRecomendables
 import kotlinx.coroutines.delay
 
@@ -95,6 +96,22 @@ fun PantallaInicioOrientador(estado: EstadoApp) {
                 }
             }
         }
+        val verif = estado.miVerificacion
+        val vence = estado.miPerfilPublico?.verificadoHasta
+        if (verif?.porVencer() == true && verif.estado != co.orientasalud.app.data.EstadoVerificacion.PENDIENTE) {
+            Tarjeta(fondo = AmbarClaro) {
+                Text("Tu validación vence el " + fechaCorta(vence), fontWeight = FontWeight.SemiBold, color = Ambar)
+                Text("Sube tus documentos actualizados para seguir atendiendo después de esa fecha.", color = Ambar)
+                BotonPrincipal("Renovar validación", color = Ambar) { estado.ir(Pantalla.MiVerificacion) }
+            }
+        } else {
+            Text(
+                "✓ Perfil validado hasta el " + fechaCorta(vence) + (if (verif?.estado == co.orientasalud.app.data.EstadoVerificacion.PENDIENTE) " · renovación en revisión" else ""),
+                color = VerdeOscuro, fontSize = 14.sp,
+                modifier = Modifier.clickable { estado.ir(Pantalla.MiVerificacion) },
+            )
+        }
+        if (estado.perfil?.esAdmin == true) BotonSecundario("Validar orientadores (administrador)") { estado.abrirAdmin() }
         BotonSecundario("Registro de sesiones (" + estado.registros.size + ")") { estado.ir(Pantalla.RegistroSesiones) }
         BotonSecundario("Ver mis ganancias") { estado.ir(Pantalla.Ganancias) }
         Tarjeta(fondo = VerdeClaro) {
@@ -135,6 +152,11 @@ fun PantallaNuevaSolicitud(estado: EstadoApp) {
             modifier = Modifier.fillMaxWidth(),
         )
         Text("Tienes $segundos segundos para aceptar", color = Gris)
+        if (s.orientadorElegidoId.isNotEmpty()) {
+            Tarjeta(fondo = VerdeClaro) {
+                Text("⭐ Este usuario te eligió a ti", color = VerdeOscuro, fontWeight = FontWeight.SemiBold)
+            }
+        }
         Tarjeta {
             Text(s.tema, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(s.usuarioNombre + " · " + s.usuarioDocumento, fontWeight = FontWeight.SemiBold)
