@@ -775,15 +775,16 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
             try {
                 val docs = archivosDe(v.uid).get().await().documents
                 val listos = withContext(Dispatchers.Default) {
-                    docs.mapNotNull { d ->
+                    docs.mapNotNull<com.google.firebase.firestore.DocumentSnapshot, Pair<DocumentoSubido, List<Bitmap>>> { d ->
                         val info = d.aDocumentoSubido() ?: return@mapNotNull null
                         val bytes = d.getBlob("datos")?.toBytes() ?: return@mapNotNull null
-                        info to try {
+                        val imagenes: List<Bitmap> = try {
                             Archivos.aImagenes(getApplication<Application>(), bytes, info.mime)
                         } catch (_: Exception) {
                             emptyList()
                         }
-                    }.sortedBy { it.first.tipo.ordinal }
+                        Pair(info, imagenes)
+                    }.sortedBy { par -> par.first.tipo.ordinal }
                 }
                 if (verificacionVista?.uid == v.uid) documentosVistos.addAll(listos)
             } catch (e: Exception) {
