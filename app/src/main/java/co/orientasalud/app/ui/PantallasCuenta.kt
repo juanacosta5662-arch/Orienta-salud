@@ -173,7 +173,7 @@ fun PantallaIngreso(estado: EstadoApp) {
                 }
             }
             Text(
-                "Prototipo v0.6.1. El pago todavía es simulado.",
+                "Prototipo v0.7. Pagos con Wompi en modo de pruebas.",
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,

@@ -5,6 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import co.orientasalud.app.data.ConfigFirebase
 import co.orientasalud.app.data.EstadoApp
@@ -29,6 +33,8 @@ import co.orientasalud.app.ui.PantallaInicioOrientador
 import co.orientasalud.app.ui.PantallaInicioUsuario
 import co.orientasalud.app.ui.PantallaNuevaSolicitud
 import co.orientasalud.app.ui.PantallaPago
+import co.orientasalud.app.ui.PantallaEsperandoPago
+import co.orientasalud.app.ui.AbrirPagoPendiente
 import co.orientasalud.app.ui.PantallaResumen
 import co.orientasalud.app.ui.PantallaSesion
 import co.orientasalud.app.ui.PantallaSesionOrientador
@@ -55,6 +61,17 @@ fun App(estado: EstadoApp = viewModel()) {
         if (!estado.atras()) (activity as? ComponentActivity)?.finish()
     }
 
+    // Al volver de la página de pago de Wompi (u otra app), revisar si el pago ya se aprobó.
+    val ciclo = LocalLifecycleOwner.current
+    DisposableEffect(ciclo) {
+        val observador = LifecycleEventObserver { _, evento ->
+            if (evento == Lifecycle.Event.ON_RESUME) estado.alVolverALaApp()
+        }
+        ciclo.lifecycle.addObserver(observador)
+        onDispose { ciclo.lifecycle.removeObserver(observador) }
+    }
+    AbrirPagoPendiente(estado)
+
     androidx.compose.foundation.layout.Box {
         Pantallas(estado)
         AvisoError(estado)
@@ -75,6 +92,7 @@ private fun Pantallas(estado: EstadoApp) {
         Pantalla.Alarma -> PantallaAlarma(estado)
         Pantalla.ElegirOrientador -> PantallaElegirOrientador(estado)
         Pantalla.Pago -> PantallaPago(estado)
+        Pantalla.EsperandoPago -> PantallaEsperandoPago(estado)
         Pantalla.Buscando -> PantallaBuscando(estado)
         Pantalla.Asignado -> PantallaAsignado(estado)
         Pantalla.Sesion -> PantallaSesion(estado)

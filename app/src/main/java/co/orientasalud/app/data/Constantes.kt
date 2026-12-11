@@ -41,7 +41,8 @@ val serviciosRecomendables = listOf(
     "Urgencias",
 )
 
-val metodosDePago = listOf("Tarjeta débito o crédito", "PSE", "Nequi", "Daviplata")
+/** Medios que ofrece Wompi en su página de pago. */
+val mediosDePago = listOf("Tarjeta débito o crédito", "PSE", "Nequi", "Bancolombia")
 
 /** Palabras que sugieren que el resumen se sale del alcance de orientación. */
 val palabrasFueraDeAlcance = listOf(
