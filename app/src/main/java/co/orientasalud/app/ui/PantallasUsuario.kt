@@ -2,6 +2,7 @@ package co.orientasalud.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -61,7 +62,7 @@ import co.orientasalud.app.data.EstadoApp
 import co.orientasalud.app.data.Orientador
 import co.orientasalud.app.data.PRECIO_SESION
 import co.orientasalud.app.data.Pantalla
-import co.orientasalud.app.data.metodosDePago
+import co.orientasalud.app.data.mediosDePago
 import co.orientasalud.app.data.pesos
 import co.orientasalud.app.data.senalesDeAlarma
 import co.orientasalud.app.data.temas
@@ -367,22 +368,15 @@ private fun TarjetaOpcionOrientador(
 
 @Composable
 fun PantallaPago(estado: EstadoApp) {
-    var pagando by remember { mutableStateOf(false) }
-    if (pagando) {
-        LaunchedEffect(Unit) {
-            delay(1500)
-            estado.pagarYPedir()
-        }
-    }
     PantallaBase(
         titulo = "Confirmar y pagar",
         alVolver = { estado.atras() },
         abajo = {
-            if (pagando) {
+            if (estado.ocupado) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Procesando pago simulado…", color = Gris)
+                Text("Preparando el pago seguro…", color = Gris)
             } else {
-                BotonPrincipal("Pagar " + pesos(PRECIO_SESION)) { pagando = true }
+                BotonPrincipal("Pagar " + pesos(PRECIO_SESION) + " con Wompi") { estado.iniciarPago() }
             }
         },
     ) {
@@ -394,26 +388,86 @@ fun PantallaPago(estado: EstadoApp) {
             FilaValor("Duración", "20 minutos por video")
             FilaValor("Total", pesos(PRECIO_SESION), resaltado = true)
         }
-        Text("Método de pago", fontWeight = FontWeight.SemiBold)
+        Text("Cómo pagas", fontWeight = FontWeight.SemiBold)
         Tarjeta {
-            metodosDePago.forEach { m ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .selectable(selected = estado.metodoPago == m, role = Role.RadioButton) { estado.metodoPago = m },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = estado.metodoPago == m, onClick = null)
-                    Spacer(Modifier.size(10.dp))
-                    Text(m)
-                }
-            }
+            Text("Se abre la página segura de Wompi (Bancolombia). Allí eliges cómo pagar:")
+            mediosDePago.forEach { Vineta(it) }
+            Text("Orienta Salud nunca ve ni guarda los datos de tu tarjeta.", color = Gris, fontSize = 14.sp)
         }
         Text(
-            "Si no encontramos orientador o cancelas antes de que te asignen uno, te devolvemos el dinero.",
+            "Los orientadores reciben tu solicitud solo cuando Wompi aprueba el pago. " +
+                "Si no encontramos orientador o cancelas antes de que te asignen uno, te devolvemos el dinero.",
             color = Gris, fontSize = 14.sp,
         )
-        AvisoPrototipo("el pago es simulado, no se cobra nada.")
+        AvisoPrototipo("Wompi en modo de pruebas: no se cobra dinero real.")
+    }
+}
+
+// ---------------------------------------------------------------- Esperando el pago de Wompi
+
+@Composable
+fun PantallaEsperandoPago(estado: EstadoApp) {
+    val s = estado.solicitudActiva
+    val rechazado = s?.pagoEstado == "rechazado"
+    val enProceso = s?.pagoEstado == "en_proceso"
+    PantallaBase(
+        titulo = "Pago",
+        abajo = {
+            if (estado.ocupado || estado.revisandoPago) LinearProgressIndicator(Modifier.fillMaxWidth())
+            BotonPrincipal(if (rechazado) "Intentar de nuevo" else "Abrir la página de pago", habilitado = !estado.ocupado) {
+                estado.abrirPagoOtraVez()
+            }
+            if (!rechazado) {
+                BotonSecundario("Ya pagué: revisar") { estado.revisarPago() }
+            }
+            TextButton(onClick = { estado.cancelarBusqueda() }, modifier = Modifier.fillMaxWidth()) {
+                Text("Cancelar", color = Rojo)
+            }
+        },
+    ) {
+        AvisoTemporal(estado)
+        if (rechazado) {
+            Tarjeta(fondo = RojoClaro) {
+                Text("El pago no fue aprobado", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                val motivo = s?.pagoMensaje.orEmpty()
+                if (motivo.isNotBlank()) Text("Wompi dice: $motivo")
+                Text("No se te cobró nada. Puedes intentar con otro medio de pago.")
+            }
+            return@PantallaBase
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 60.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            CircularProgressIndicator(Modifier.size(72.dp), strokeWidth = 6.dp)
+            Text(
+                if (enProceso) "Wompi está procesando tu pago…" else "Completa el pago en Wompi",
+                fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            )
+            Text(
+                "Cuando Wompi apruebe el pago, esta pantalla cambia sola y buscamos tu orientador. " +
+                    "Si cerraste la página de pago, ábrela de nuevo con el botón de abajo.",
+                color = Gris, textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** Abre la página de pago de Wompi dentro de la app (pestaña de Chrome) cuando el estado lo pide. */
+@Composable
+fun AbrirPagoPendiente(estado: EstadoApp) {
+    val enlace = estado.enlacePagoPorAbrir ?: return
+    val contexto = LocalContext.current
+    LaunchedEffect(enlace) {
+        estado.enlacePagoPorAbrir = null
+        try {
+            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(contexto, Uri.parse(enlace))
+        } catch (_: Exception) {
+            contexto.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(enlace)))
+        }
     }
 }
 

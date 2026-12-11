@@ -8,6 +8,8 @@ import java.util.Locale
 
 /** Estados por los que pasa una solicitud de orientación. */
 object EstadoSolicitud {
+    /** Creada, esperando que Wompi apruebe el pago. Los orientadores aún no la ven. */
+    const val PAGO_PENDIENTE = "pago_pendiente"
     const val BUSCANDO = "buscando"
     const val ASIGNADA = "asignada"
     const val RESUMEN_PENDIENTE = "resumen_pendiente"
@@ -68,6 +70,10 @@ data class Solicitud(
     val orientadorElegidoId: String = "",
     val orientadorElegidoNombre: String = "",
     val rechazadaPor: List<String> = emptyList(),
+    /** Lo escribe solo el servidor: "" (sin intento), "en_proceso", "rechazado" o "aprobado". */
+    val pagoEstado: String = "",
+    /** Motivo que da Wompi cuando no aprueba el pago. */
+    val pagoMensaje: String = "",
 ) {
     /** El usuario eligió un orientador y ese orientador rechazó o dejó pasar la solicitud. */
     val elegidoNoPudo: Boolean
@@ -113,6 +119,8 @@ fun DocumentSnapshot.aSolicitud(): Solicitud = Solicitud(
     orientadorElegidoId = getString("orientadorElegidoId") ?: "",
     orientadorElegidoNombre = getString("orientadorElegidoNombre") ?: "",
     rechazadaPor = (get("rechazadaPor") as? List<*>).orEmpty().filterIsInstance<String>(),
+    pagoEstado = getString("pago.estado") ?: "",
+    pagoMensaje = getString("pago.mensaje") ?: "",
 )
 
 /**

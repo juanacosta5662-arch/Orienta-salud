@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Reglas de seguridad de Orienta Salud (prototipo v0.6: validación de orientadores).
+// Reglas de seguridad de Orienta Salud (prototipo v0.7: pagos con Wompi).
 // Copiar en Firebase > Firestore Database > Reglas > Publicar.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -75,11 +75,29 @@ service cloud.firestore {
 
     // Solicitudes de orientación = registros de sesión.
     match /solicitudes/{id} {
-      // El usuario crea solicitudes a su nombre.
-      allow create: if conectado() && request.resource.data.usuarioId == request.auth.uid;
+      // Campos que solo escribe el servidor de pagos (con su cuenta de servicio, que no pasa por estas reglas).
+      function camposDelServidor() {
+        return ['pago', 'pagoReferencia', 'pagoPorDevolver'];
+      }
+
+      // Nadie desde la app puede poner una solicitud en "buscando": eso lo hace el servidor cuando Wompi
+      // aprueba el pago. Tampoco se pueden tocar el precio, el dueño ni los datos del pago.
+      function cambioPermitido() {
+        return !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(camposDelServidor().concat(['precio', 'usuarioId'])) &&
+          (request.resource.data.estado != 'buscando' || resource.data.estado == 'buscando') &&
+          (resource.data.estado != 'pago_pendiente' ||
+            request.resource.data.estado in ['pago_pendiente', 'cancelada']);
+      }
+
+      // El usuario crea solicitudes a su nombre, esperando el pago y por el precio aprobado.
+      allow create: if conectado() && request.resource.data.usuarioId == request.auth.uid &&
+        request.resource.data.estado == 'pago_pendiente' &&
+        request.resource.data.precio == 35000 &&
+        !request.resource.data.keys().hasAny(camposDelServidor());
 
       // Las ven: quien la pidió, el orientador asignado y, mientras se busca, los orientadores validados
-      // (si el usuario eligió a uno, solo ese orientador).
+      // (si el usuario eligió a uno, solo ese orientador). Sin pago aprobado ningún orientador la ve.
       allow read: if conectado() && (
         resource.data.usuarioId == request.auth.uid ||
         resource.data.orientadorId == request.auth.uid ||
@@ -87,8 +105,8 @@ service cloud.firestore {
           (resource.data.orientadorElegidoId == '' || resource.data.orientadorElegidoId == request.auth.uid))
       );
 
-      // La modifican las mismas personas. Nadie puede borrarlas.
-      allow update: if conectado() && (
+      // La modifican las mismas personas, con los límites de cambioPermitido(). Nadie puede borrarlas.
+      allow update: if conectado() && cambioPermitido() && (
         resource.data.usuarioId == request.auth.uid ||
         resource.data.orientadorId == request.auth.uid ||
         (resource.data.estado == 'buscando' && esOrientadorActivo() &&

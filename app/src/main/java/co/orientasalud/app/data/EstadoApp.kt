@@ -36,7 +36,7 @@ enum class Pantalla {
     Cargando, SinConfigurar, Ingreso, Registro,
 
     // Usuario (U2-U10 de las maquetas)
-    Alcance, InicioUsuario, Tema, Alarma, ElegirOrientador, Pago, Buscando, Asignado, Sesion, EsperandoResumen, Resumen, Calificar,
+    Alcance, InicioUsuario, Tema, Alarma, ElegirOrientador, Pago, EsperandoPago, Buscando, Asignado, Sesion, EsperandoResumen, Resumen, Calificar,
 
     // Orientador (O2-O6 de las maquetas)
     InicioOrientador, NuevaSolicitud, SesionOrientador, EscribirResumen, Ganancias,
@@ -71,7 +71,12 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
     // ----- Usuario -----
     var temaElegido by mutableStateOf<String?>(null)
     var inquietud by mutableStateOf("")
-    var metodoPago by mutableStateOf(metodosDePago.first())
+    /** Enlace de la página de pago de Wompi que la pantalla debe abrir (se borra al abrirlo). */
+    var enlacePagoPorAbrir by mutableStateOf<String?>(null)
+    /** Último enlace de pago, por si la persona cerró la página sin pagar. */
+    private var ultimoEnlacePago: String? = null
+    var revisandoPago by mutableStateOf(false)
+        private set
     var solicitudActiva by mutableStateOf<Solicitud?>(null)
         private set
     var resumenVisto by mutableStateOf<Solicitud?>(null)
@@ -159,6 +164,7 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
                 if (solicitudActiva?.estado == EstadoSolicitud.BUSCANDO) Pantalla.Buscando else Pantalla.Tema
             Pantalla.Pago -> Pantalla.ElegirOrientador
             // En medio de una solicitud o sesión no se sale con "atrás".
+            Pantalla.EsperandoPago,
             Pantalla.Buscando, Pantalla.Asignado, Pantalla.Sesion, Pantalla.EsperandoResumen,
             Pantalla.Calificar, Pantalla.NuevaSolicitud, Pantalla.SesionOrientador,
             Pantalla.EscribirResumen -> return true
@@ -362,27 +368,77 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         pantalla = Pantalla.Tema
     }
 
-    /** Se llama cuando el pago (simulado) termina: crea la solicitud y empieza a buscar orientador. */
-    fun pagarYPedir() = trabajar {
+    /**
+     * Paso "Pagar": crea la solicitud en "pago_pendiente" (los orientadores aún no la ven),
+     * pide al servidor el enlace de Wompi y lo abre. Cuando Wompi aprueba, el servidor pasa
+     * la solicitud a "buscando" y la escucha lleva a la pantalla de búsqueda.
+     */
+    fun iniciarPago() = trabajar {
         val p = perfil ?: return@trabajar
-        val datos = hashMapOf<String, Any>(
-            "usuarioId" to p.uid,
-            "usuarioNombre" to p.nombre,
-            "usuarioDocumento" to p.documento,
-            "tema" to (temaElegido ?: "Otro"),
-            "inquietud" to inquietud.trim(),
-            "estado" to EstadoSolicitud.BUSCANDO,
-            "orientadorId" to "",
-            "rechazadaPor" to emptyList<String>(),
-            "orientadorElegidoId" to (orientadorElegido?.uid ?: ""),
-            "orientadorElegidoNombre" to (orientadorElegido?.nombre ?: ""),
-            "metodoPago" to metodoPago,
-            "precio" to PRECIO_SESION,
-            "creada" to FieldValue.serverTimestamp(),
-        )
-        val ref = solicitudes.add(datos).await()
-        escucharSolicitud(ref.id)
-        pantalla = Pantalla.Buscando
+        if (!ConfigVideo.configurado) throw IllegalStateException("falta la dirección del servidor (ConfigVideo.SERVIDOR_LLAVES)")
+        val existente = solicitudActiva?.takeIf { it.estado == EstadoSolicitud.PAGO_PENDIENTE }?.id
+        val id: String = existente ?: run {
+            val datos = hashMapOf<String, Any>(
+                "usuarioId" to p.uid,
+                "usuarioNombre" to p.nombre,
+                "usuarioDocumento" to p.documento,
+                "tema" to (temaElegido ?: "Otro"),
+                "inquietud" to inquietud.trim(),
+                "estado" to EstadoSolicitud.PAGO_PENDIENTE,
+                "orientadorId" to "",
+                "rechazadaPor" to emptyList<String>(),
+                "orientadorElegidoId" to (orientadorElegido?.uid ?: ""),
+                "orientadorElegidoNombre" to (orientadorElegido?.nombre ?: ""),
+                "precio" to PRECIO_SESION,
+                "creada" to FieldValue.serverTimestamp(),
+            )
+            val ref = solicitudes.add(datos).await()
+            escucharSolicitud(ref.id)
+            ref.id
+        }
+        val url = try {
+            pedirEnlacePago(id)
+        } catch (e: Exception) {
+            throw IllegalStateException("no se pudo preparar el pago (" + (e.message ?: "sin conexión") + ")")
+        }
+        ultimoEnlacePago = url
+        enlacePagoPorAbrir = url
+        pantalla = Pantalla.EsperandoPago
+    }
+
+    /** Vuelve a abrir la página de pago (si la cerró) o pide un enlace nuevo (si el pago fue rechazado). */
+    fun abrirPagoOtraVez() {
+        val s = solicitudActiva
+        val enlace = ultimoEnlacePago
+        if (s?.pagoEstado == "rechazado" || enlace == null) iniciarPago() else enlacePagoPorAbrir = enlace
+    }
+
+    /** Pregunta al servidor si Wompi ya aprobó el pago (al volver a la app o al tocar "Ya pagué"). */
+    fun revisarPago(silencioso: Boolean = false) {
+        val s = solicitudActiva ?: return
+        if (s.estado != EstadoSolicitud.PAGO_PENDIENTE || revisandoPago) return
+        revisandoPago = true
+        viewModelScope.launch {
+            try {
+                val pago = revisarPagoEnServidor(s.id)
+                if (!silencioso && pago != "aprobado") {
+                    aviso = when (pago) {
+                        "rechazado" -> "Wompi no aprobó el pago."
+                        "en_proceso" -> "Wompi todavía está procesando tu pago. Te avisamos al aprobarse."
+                        else -> "Aún no vemos tu pago. Si ya pagaste, espera unos segundos y revisa de nuevo."
+                    }
+                }
+            } catch (e: Exception) {
+                if (!silencioso) error = "No se pudo revisar el pago: " + (e.message ?: "sin conexión")
+            } finally {
+                revisandoPago = false
+            }
+        }
+    }
+
+    /** La persona volvió a la app (desde la página de Wompi u otra app). */
+    fun alVolverALaApp() {
+        if (pantalla == Pantalla.EsperandoPago) revisarPago(silencioso = true)
     }
 
     /**
@@ -418,10 +474,13 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         val s = solicitudActiva
         escuchaSolicitud?.remove()
         solicitudActiva = null
-        if (s != null && s.estado == EstadoSolicitud.BUSCANDO) {
+        val yaPago = s?.estado == EstadoSolicitud.BUSCANDO
+        if (s != null && (s.estado == EstadoSolicitud.BUSCANDO || s.estado == EstadoSolicitud.PAGO_PENDIENTE)) {
             solicitudes.document(s.id).update("estado", EstadoSolicitud.CANCELADA)
         }
-        aviso = "Búsqueda cancelada. No se te cobró nada."
+        ultimoEnlacePago = null
+        aviso = if (yaPago) "Búsqueda cancelada. Te devolveremos los " + pesos(PRECIO_SESION) + " en los próximos días hábiles."
+        else "Pago cancelado. No se te cobró nada."
         pantalla = Pantalla.InicioUsuario
     }
 
@@ -886,9 +945,15 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
     private fun alCambiarComoUsuario(s: Solicitud) {
         solicitudActiva = s
         when (s.estado) {
+            EstadoSolicitud.BUSCANDO ->
+                if (pantalla == Pantalla.EsperandoPago) {
+                    ultimoEnlacePago = null
+                    aviso = "¡Pago aprobado! Ya estamos buscando tu orientador."
+                    pantalla = Pantalla.Buscando
+                }
             EstadoSolicitud.ASIGNADA -> {
                 if (orientadorAsignado?.uid != s.orientadorId) cargarOrientadorAsignado(s.orientadorId)
-                if (pantalla == Pantalla.Buscando) pantalla = Pantalla.Asignado
+                if (pantalla == Pantalla.Buscando || pantalla == Pantalla.EsperandoPago) pantalla = Pantalla.Asignado
             }
             EstadoSolicitud.RESUMEN_PENDIENTE ->
                 if (pantalla == Pantalla.Sesion || pantalla == Pantalla.Asignado) {

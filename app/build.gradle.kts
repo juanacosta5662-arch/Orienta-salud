@@ -12,8 +12,8 @@ android {
         applicationId = "co.orientasalud.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.6.1-prototipo"
+        versionCode = 8
+        versionName = "0.7-prototipo"
         ndk {
             // Solo celulares reales (reduce el tamaño del APK)
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -60,6 +60,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    // Pestaña de Chrome dentro de la app para la página de pago de Wompi
+    implementation("androidx.browser:browser:1.8.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // Firebase: cuentas (Authentication) y base de datos en tiempo real (Firestore)
