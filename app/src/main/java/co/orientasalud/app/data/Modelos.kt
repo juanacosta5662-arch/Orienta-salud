@@ -74,6 +74,8 @@ data class Solicitud(
     val pagoEstado: String = "",
     /** Motivo que da Wompi cuando no aprueba el pago. */
     val pagoMensaje: String = "",
+    /** Liquidación (pago al orientador) en la que ya se incluyó esta sesión. "" = aún no se le paga. */
+    val liquidacionId: String = "",
 ) {
     /** El usuario eligió un orientador y ese orientador rechazó o dejó pasar la solicitud. */
     val elegidoNoPudo: Boolean
@@ -121,6 +123,7 @@ fun DocumentSnapshot.aSolicitud(): Solicitud = Solicitud(
     rechazadaPor = (get("rechazadaPor") as? List<*>).orEmpty().filterIsInstance<String>(),
     pagoEstado = getString("pago.estado") ?: "",
     pagoMensaje = getString("pago.mensaje") ?: "",
+    liquidacionId = getString("liquidacionId") ?: "",
 )
 
 /**

@@ -111,9 +111,12 @@ fun PantallaInicioOrientador(estado: EstadoApp) {
                 modifier = Modifier.clickable { estado.ir(Pantalla.MiVerificacion) },
             )
         }
-        if (estado.perfil?.esAdmin == true) BotonSecundario("Validar orientadores (administrador)") { estado.abrirAdmin() }
+        if (estado.perfil?.esAdmin == true) {
+            BotonSecundario("Validar orientadores (administrador)") { estado.abrirAdmin() }
+            BotonSecundario("Pagos a orientadores (administrador)") { estado.abrirPagosAdmin() }
+        }
         BotonSecundario("Registro de sesiones (" + estado.registros.size + ")") { estado.ir(Pantalla.RegistroSesiones) }
-        BotonSecundario("Ver mis ganancias") { estado.ir(Pantalla.Ganancias) }
+        BotonSecundario("Mis pagos") { estado.ir(Pantalla.Ganancias) }
         Tarjeta(fondo = VerdeClaro) {
             Text("Recuerda el alcance", fontWeight = FontWeight.SemiBold, color = VerdeOscuro)
             Vineta("Orientas: hábitos, autocuidado y a qué servicio acudir.")
@@ -273,39 +276,6 @@ fun PantallaEscribirResumen(estado: EstadoApp) {
                 color = Gris, fontSize = 14.sp,
             )
         }
-    }
-}
-
-// ---------------------------------------------------------------- Ganancias (O6)
-
-@Composable
-fun PantallaGanancias(estado: EstadoApp) {
-    val total = estado.registros.size * GANANCIA_ORIENTADOR
-    PantallaBase(titulo = "Mis ganancias", alVolver = { estado.atras() }) {
-        Tarjeta(fondo = Verde) {
-            Text("Total acumulado", color = Color.White.copy(alpha = 0.9f))
-            Text(pesos(total), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            Text(estado.registros.size.toString() + " sesiones atendidas", color = Color.White.copy(alpha = 0.9f))
-        }
-        Tarjeta {
-            Etiqueta("Así se reparte cada sesión")
-            FilaValor("Paga el usuario", pesos(PRECIO_SESION))
-            FilaValor("Recibes tú", pesos(GANANCIA_ORIENTADOR), resaltado = true)
-            FilaValor("Comisión de la app", pesos(COMISION_APP))
-        }
-        Etiqueta("Sesiones")
-        estado.registros.forEach { s ->
-            Tarjeta {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        Text(s.tema, fontWeight = FontWeight.SemiBold)
-                        Text(s.fecha + " · " + s.usuarioNombre, color = Gris, fontSize = 14.sp)
-                    }
-                    Text(pesos(GANANCIA_ORIENTADOR), fontWeight = FontWeight.SemiBold, color = VerdeOscuro)
-                }
-            }
-        }
-        AvisoPrototipo("los pagos a orientadores se harían cada semana a su cuenta bancaria.")
     }
 }
 

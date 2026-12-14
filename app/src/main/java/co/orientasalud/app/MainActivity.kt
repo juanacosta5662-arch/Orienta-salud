@@ -28,6 +28,9 @@ import co.orientasalud.app.ui.PantallaCalificar
 import co.orientasalud.app.ui.PantallaEscribirResumen
 import co.orientasalud.app.ui.PantallaDetalleRegistro
 import co.orientasalud.app.ui.PantallaGanancias
+import co.orientasalud.app.ui.PantallaCuentaPago
+import co.orientasalud.app.ui.PantallaCuentaCobro
+import co.orientasalud.app.ui.PantallaAdminPagos
 import co.orientasalud.app.ui.PantallaRegistroSesiones
 import co.orientasalud.app.ui.PantallaInicioOrientador
 import co.orientasalud.app.ui.PantallaInicioUsuario
@@ -108,5 +111,8 @@ private fun Pantallas(estado: EstadoApp) {
         Pantalla.MiVerificacion -> PantallaMiVerificacion(estado)
         Pantalla.Admin -> PantallaAdmin(estado)
         Pantalla.AdminDetalle -> PantallaAdminDetalle(estado)
+        Pantalla.CuentaPago -> PantallaCuentaPago(estado)
+        Pantalla.CuentaCobro -> PantallaCuentaCobro(estado)
+        Pantalla.AdminPagos -> PantallaAdminPagos(estado)
     }
 }

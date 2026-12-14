@@ -163,7 +163,10 @@ fun PantallaInicioUsuario(estado: EstadoApp) {
                 }
             }
         }
-        if (estado.perfil?.esAdmin == true) BotonSecundario("Validar orientadores (administrador)") { estado.abrirAdmin() }
+        if (estado.perfil?.esAdmin == true) {
+            BotonSecundario("Validar orientadores (administrador)") { estado.abrirAdmin() }
+            BotonSecundario("Pagos a orientadores (administrador)") { estado.abrirPagosAdmin() }
+        }
         Tarjeta(fondo = RojoClaro) {
             Text("¿Es una emergencia? Llama al 123.", color = Rojo, fontWeight = FontWeight.SemiBold)
         }
@@ -399,7 +402,6 @@ fun PantallaPago(estado: EstadoApp) {
                 "Si no encontramos orientador o cancelas antes de que te asignen uno, te devolvemos el dinero.",
             color = Gris, fontSize = 14.sp,
         )
-        AvisoPrototipo("Wompi en modo de pruebas: no se cobra dinero real.")
     }
 }
 

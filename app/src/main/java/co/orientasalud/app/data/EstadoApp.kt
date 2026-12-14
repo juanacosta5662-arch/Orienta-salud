@@ -44,6 +44,9 @@ enum class Pantalla {
 
     // Validación de orientadores (v0.6)
     MiVerificacion, Admin, AdminDetalle,
+
+    // Pagos a orientadores (v0.8)
+    CuentaPago, CuentaCobro, AdminPagos,
 }
 
 /**
@@ -130,6 +133,28 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
     private var escuchaMisDocumentos: ListenerRegistration? = null
     private var escuchaAdmin: ListenerRegistration? = null
 
+    // ----- Pagos a orientadores -----
+    private val cuentasPago get() = db.collection("cuentasPago")
+    private val liquidaciones get() = db.collection("liquidaciones")
+    /** Cuenta donde este orientador recibe sus pagos (null = aún no la registra). */
+    var miCuentaPago by mutableStateOf<CuentaPago?>(null)
+        private set
+    /** Pagos ya hechos a este orientador, el más reciente primero. */
+    val misLiquidaciones = mutableStateListOf<Liquidacion>()
+    /** Administrador: lo que se le debe a cada orientador. */
+    val porPagar = mutableStateListOf<PorPagar>()
+    /** Administrador: pagos ya hechos a todos los orientadores. */
+    val liquidacionesAdmin = mutableStateListOf<Liquidacion>()
+    var cargandoPagos by mutableStateOf(false)
+        private set
+    /** Cuenta de cobro que se está viendo y a qué pantalla se vuelve. */
+    var liquidacionVista by mutableStateOf<Liquidacion?>(null)
+        private set
+    private var volverDeCobro = Pantalla.Ganancias
+    private var escuchaMiCuentaPago: ListenerRegistration? = null
+    private var escuchaMisLiquidaciones: ListenerRegistration? = null
+    private var escuchaLiquidacionesAdmin: ListenerRegistration? = null
+
     private var escuchaHistorial: ListenerRegistration? = null
     private var escuchaSolicitud: ListenerRegistration? = null
     private var escuchaPendientes: ListenerRegistration? = null
@@ -174,6 +199,9 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
             Pantalla.MiVerificacion -> if (orientadorHabilitado) Pantalla.InicioOrientador else return false
             Pantalla.Admin -> inicio()
             Pantalla.AdminDetalle -> Pantalla.Admin
+            Pantalla.CuentaPago -> Pantalla.Ganancias
+            Pantalla.CuentaCobro -> volverDeCobro
+            Pantalla.AdminPagos -> inicio()
         }
         pantalla = anterior
         return true
@@ -258,6 +286,7 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
                 null
             }
             escucharMiValidacion(p.uid)
+            escucharMisPagos(p.uid)
         }
         empezarEscuchas(p)
         pantalla = when {
@@ -286,6 +315,13 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         escuchaMiPerfilPublico?.remove()
         escuchaMisDocumentos?.remove()
         escuchaAdmin?.remove()
+        escuchaMiCuentaPago?.remove()
+        escuchaMisLiquidaciones?.remove()
+        escuchaLiquidacionesAdmin?.remove()
+        miCuentaPago = null
+        misLiquidaciones.clear()
+        porPagar.clear()
+        liquidacionesAdmin.clear()
         latido?.cancel()
         miVerificacion = null
         miPerfilPublico = null
@@ -928,6 +964,124 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
             else -> v.nombre + " quedó suspendido."
         }
         pantalla = Pantalla.Admin
+    }
+
+    // ================================================================ Pagos a orientadores
+
+    /** El orientador ve en tiempo real su cuenta bancaria y los pagos que ya recibió. */
+    private fun escucharMisPagos(uid: String) {
+        escuchaMiCuentaPago?.remove()
+        escuchaMiCuentaPago = cuentasPago.document(uid).addSnapshotListener { snap, _ ->
+            miCuentaPago = snap?.takeIf { it.exists() }?.aCuentaPago()
+        }
+        escuchaMisLiquidaciones?.remove()
+        escuchaMisLiquidaciones = liquidaciones.whereEqualTo("orientadorId", uid).addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            misLiquidaciones.clear()
+            misLiquidaciones.addAll(snap.documents.map { it.aLiquidacion() }.sortedByDescending { it.pagada })
+        }
+    }
+
+    /** Sesiones atendidas por este orientador que ya pagó el usuario y aún no se le pagan. */
+    val misSesionesPorCobrar: List<Solicitud> get() = registros.filter { it.porLiquidar }
+
+    fun guardarCuentaPago(
+        titular: String, tipoDocumento: String, documento: String, correo: String,
+        banco: Banco, tipoCuenta: String, numero: String,
+    ) = trabajar {
+        val p = perfil ?: return@trabajar
+        val limpio = numero.filter { it.isDigit() }
+        val datos = mapOf(
+            "titular" to titular.trim(),
+            "tipoDocumento" to tipoDocumento,
+            "documento" to documento.filter { it.isLetterOrDigit() },
+            "correo" to correo.trim(),
+            "banco" to banco.nombre,
+            "codigoBanco" to banco.codigo,
+            "tipoCuenta" to if (banco.esBilletera) TipoCuenta.AHORROS else tipoCuenta,
+            "numero" to limpio,
+            "actualizada" to FieldValue.serverTimestamp(),
+        )
+        cuentasPago.document(p.uid).set(datos).await()
+        aviso = "Cuenta guardada. Ahí te llegarán tus pagos."
+        pantalla = Pantalla.Ganancias
+    }
+
+    fun verCuentaDeCobro(l: Liquidacion) {
+        volverDeCobro = pantalla
+        liquidacionVista = l
+        pantalla = Pantalla.CuentaCobro
+    }
+
+    /** Administrador: abre el panel de pagos y calcula lo que se le debe a cada orientador. */
+    fun abrirPagosAdmin() {
+        if (perfil?.esAdmin != true) return
+        escuchaLiquidacionesAdmin?.remove()
+        escuchaLiquidacionesAdmin = liquidaciones.addSnapshotListener { snap, e ->
+            if (e != null) {
+                error = traducir(e)
+                return@addSnapshotListener
+            }
+            liquidacionesAdmin.clear()
+            liquidacionesAdmin.addAll(snap?.documents.orEmpty().map { it.aLiquidacion() }.sortedByDescending { it.pagada })
+        }
+        ir(Pantalla.AdminPagos)
+        calcularPorPagar()
+    }
+
+    fun calcularPorPagar() {
+        cargandoPagos = true
+        viewModelScope.launch {
+            try {
+                val sesiones = solicitudes.whereEqualTo("estado", EstadoSolicitud.FINALIZADA).get().await()
+                    .documents.map { it.aSolicitud() }.filter { it.porLiquidar && it.orientadorId.isNotEmpty() }
+                val lista = sesiones.groupBy { it.orientadorId }.map { (uid, suyas) ->
+                    val cuenta = try {
+                        cuentasPago.document(uid).get().await().takeIf { it.exists() }?.aCuentaPago()
+                    } catch (_: Exception) {
+                        null
+                    }
+                    PorPagar(uid, suyas.first().orientadorNombre, suyas.sortedBy { it.inicio ?: it.creada }, cuenta)
+                }.sortedBy { it.orientadorNombre }
+                porPagar.clear()
+                porPagar.addAll(lista)
+            } catch (e: Exception) {
+                error = traducir(e)
+            } finally {
+                cargandoPagos = false
+            }
+        }
+    }
+
+    /**
+     * Administrador: ya le pagó a este orientador en Wompi. Guarda el pago y marca sus sesiones,
+     * todo junto, para que no se le vuelvan a contar.
+     */
+    fun marcarPagado(pp: PorPagar) = trabajar {
+        val cuenta = pp.cuenta ?: throw IllegalStateException("este orientador aún no registra su cuenta")
+        val ref = liquidaciones.document()
+        val lote = db.batch()
+        lote.set(
+            ref,
+            mapOf(
+                "orientadorId" to pp.orientadorId,
+                "orientadorNombre" to pp.orientadorNombre,
+                "sesiones" to pp.sesiones.map { it.id },
+                "total" to pp.total,
+                "desde" to (pp.desde?.let { Timestamp(it) } ?: FieldValue.serverTimestamp()),
+                "hasta" to (pp.hasta?.let { Timestamp(it) } ?: FieldValue.serverTimestamp()),
+                "pagada" to FieldValue.serverTimestamp(),
+                "referencia" to pp.referencia(),
+                "cuenta" to cuenta.resumen,
+                "titular" to cuenta.titular,
+                "tipoDocumento" to cuenta.tipoDocumento,
+                "documento" to cuenta.documento,
+            ),
+        )
+        pp.sesiones.forEach { lote.update(solicitudes.document(it.id), "liquidacionId", ref.id) }
+        lote.commit().await()
+        porPagar.removeAll { it.orientadorId == pp.orientadorId }
+        aviso = "Pago a " + pp.orientadorNombre + " registrado (" + pesos(pp.total) + ")."
     }
 
     // ================================================================ Comunes
