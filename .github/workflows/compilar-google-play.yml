@@ -1,0 +1,53 @@
+name: Compilar para Google Play
+
+# Se ejecuta a mano: pestaña Actions > "Compilar para Google Play" > Run workflow.
+# Produce el archivo .aab firmado con la llave de subida, listo para subir a Play Console.
+on:
+  workflow_dispatch:
+
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Preparar la llave de subida
+        env:
+          LLAVE_SUBIDA_BASE64: ${{ secrets.LLAVE_SUBIDA_BASE64 }}
+          LLAVE_SUBIDA_CLAVE: ${{ secrets.LLAVE_SUBIDA_CLAVE }}
+          LLAVE_SUBIDA_ALIAS: ${{ secrets.LLAVE_SUBIDA_ALIAS }}
+        run: |
+          if [ -z "$LLAVE_SUBIDA_BASE64" ] || [ -z "$LLAVE_SUBIDA_CLAVE" ] || [ -z "$LLAVE_SUBIDA_ALIAS" ]; then
+            echo "::error::Faltan los secretos LLAVE_SUBIDA_BASE64, LLAVE_SUBIDA_CLAVE o LLAVE_SUBIDA_ALIAS (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          echo "$LLAVE_SUBIDA_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/subida.p12"
+          echo "LLAVE_SUBIDA_ARCHIVO=$RUNNER_TEMP/subida.p12" >> "$GITHUB_ENV"
+
+      - name: Compilar AAB firmado
+        env:
+          LLAVE_SUBIDA_CLAVE: ${{ secrets.LLAVE_SUBIDA_CLAVE }}
+          LLAVE_SUBIDA_ALIAS: ${{ secrets.LLAVE_SUBIDA_ALIAS }}
+        # El número de versión sube solo en cada ejecución (100 + número de ejecución).
+        run: ./gradlew bundleRelease -PcodigoVersion=$((100 + ${{ github.run_number }})) --no-daemon
+
+      - name: Comprobar la firma
+        run: |
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$AAB" | tee /tmp/firma.txt
+          grep -q "jar verified" /tmp/firma.txt
+          cp "$AAB" "OrientaSalud-v$((100 + ${{ github.run_number }})).aab"
+
+      - name: Borrar la llave del servidor
+        if: always()
+        run: rm -f "$RUNNER_TEMP/subida.p12"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrientaSalud-google-play-aab
+          path: OrientaSalud-v*.aab

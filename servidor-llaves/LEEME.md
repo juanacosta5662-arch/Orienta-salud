@@ -12,6 +12,8 @@
    - Los textos se escriben solo en `legal/textos-legales.md`. Para pasarlos a `worker.js`, desde la raíz del repositorio: `npm i --no-save marked@12 && node servidor-llaves/generar-legal.mjs`.
    - Si cambia un texto obligatorio, sube la versión en `generar-legal.mjs` y en `app/.../data/Legal.kt`: la app pedirá aceptarlo de nuevo.
 
+4. **Páginas para Google Play:** `GET /privacidad` lleva a la política de datos (URL de privacidad de la ficha) y `GET /borrar-cuenta` explica cómo pedir que se borre la cuenta y qué datos se conservan (URL de eliminación de cuenta que pide Play Console).
+
 Para escribir en Firestore sin pasar por las reglas usa una **cuenta de servicio de Firebase**. Por eso la app no puede marcar un pago como aprobado.
 
 ## Variables (Cloudflare > Worker > Settings > Variables and Secrets)

@@ -1,9 +1,15 @@
 package co.orientasalud.app
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -43,6 +49,7 @@ import co.orientasalud.app.ui.PantallaSesion
 import co.orientasalud.app.ui.PantallaSesionOrientador
 import co.orientasalud.app.ui.PantallaTema
 import co.orientasalud.app.ui.TemaOrientaSalud
+import co.orientasalud.app.ui.Verde
 import co.orientasalud.app.ui.PantallaAdmin
 import co.orientasalud.app.ui.PantallaAdminDetalle
 import co.orientasalud.app.ui.PantallaMiVerificacion
@@ -50,6 +57,11 @@ import co.orientasalud.app.ui.PantallaLegal
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Android 15+ dibuja la app bajo las barras del sistema; con íconos claros sobre el verde.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         ConfigFirebase.iniciar(applicationContext)
         setContent {
@@ -76,7 +88,14 @@ fun App(estado: EstadoApp = viewModel()) {
     }
     AbrirPagoPendiente(estado)
 
-    androidx.compose.foundation.layout.Box {
+    // Fondo verde detrás de las barras del sistema y contenido siempre dentro de la zona segura
+    // (sin quedar debajo de la barra de estado, la de navegación o el teclado).
+    androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier
+            .fillMaxSize()
+            .background(Verde)
+            .safeDrawingPadding(),
+    ) {
         Pantallas(estado)
         AvisoError(estado)
     }
