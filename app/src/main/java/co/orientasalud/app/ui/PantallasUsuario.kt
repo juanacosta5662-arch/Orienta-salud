@@ -2,6 +2,7 @@ package co.orientasalud.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,28 +59,41 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import co.orientasalud.app.data.DURACION_SESION_SEG
 import co.orientasalud.app.data.EstadoApp
+import co.orientasalud.app.data.Legal
+import co.orientasalud.app.data.Orientador
 import co.orientasalud.app.data.PRECIO_SESION
 import co.orientasalud.app.data.Pantalla
-import co.orientasalud.app.data.metodosDePago
+import co.orientasalud.app.data.mediosDePago
 import co.orientasalud.app.data.pesos
 import co.orientasalud.app.data.senalesDeAlarma
 import co.orientasalud.app.data.temas
 import kotlinx.coroutines.delay
+import java.util.Date
 
 // ---------------------------------------------------------------- Alcance y datos (U2)
 
 @Composable
 fun PantallaAlcance(estado: EstadoApp) {
-    var alcance by remember { mutableStateOf(false) }
-    var datos by remember { mutableStateOf(false) }
+    val esOrientador = estado.perfil?.esOrientador == true
+    var aceptacion by remember { mutableStateOf(aceptacionVacia) }
     PantallaBase(
         titulo = "Antes de empezar",
+        acciones = { BotonSalir(estado) },
         abajo = {
-            BotonPrincipal("Acepto y continúo", habilitado = alcance && datos) {
-                estado.aceptarAlcance()
+            if (estado.ocupado) {
+                CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            } else {
+                BotonPrincipal("Acepto y continúo", habilitado = aceptacion.completa(esOrientador)) {
+                    estado.aceptarAlcance(aceptacion)
+                }
             }
         },
     ) {
+        if (estado.perfil?.legalVersion?.isNotBlank() == true) {
+            Tarjeta(fondo = AmbarClaro) {
+                Text("Actualizamos nuestros textos legales. Léelos y acéptalos de nuevo para seguir usando la app.")
+            }
+        }
         Text(
             "Esto es orientación en salud, no una consulta médica",
             fontSize = 22.sp, fontWeight = FontWeight.Bold,
@@ -95,9 +109,15 @@ fun PantallaAlcance(estado: EstadoApp) {
         Tarjeta(fondo = RojoClaro) {
             Text("En una emergencia no uses la app: llama al 123 o ve a urgencias.", color = Rojo, fontWeight = FontWeight.SemiBold)
         }
-        FilaCasilla("Entiendo y acepto el alcance del servicio de orientación.", alcance) { alcance = it }
-        FilaCasilla("Autorizo el tratamiento de mis datos sensibles de salud (Ley 1581 de 2012).", datos) { datos = it }
+        MensajeErrorSimple(estado)
+        CasillasLegales(esOrientador, aceptacion) { aceptacion = it }
     }
+}
+
+@Composable
+private fun MensajeErrorSimple(estado: EstadoApp) {
+    val e = estado.error ?: return
+    Text(e, color = Rojo)
 }
 
 @Composable
@@ -130,7 +150,10 @@ fun AvisoTemporal(estado: EstadoApp) {
 fun PantallaInicioUsuario(estado: EstadoApp) {
     PantallaBase(
         titulo = "Orienta Salud",
-        acciones = { BotonSalir(estado) },
+        acciones = {
+            BotonLegal(estado)
+            BotonSalir(estado)
+        },
     ) {
         AvisoTemporal(estado)
         Text("Hola, " + (estado.perfil?.nombre?.substringBefore(" ") ?: "") + ". ¿En qué te podemos orientar hoy?", fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -143,7 +166,7 @@ fun PantallaInicioUsuario(estado: EstadoApp) {
         Tarjeta {
             Text("Cómo funciona", fontWeight = FontWeight.SemiBold)
             Vineta("Cuéntanos tu inquietud y paga la sesión.")
-            Vineta("Te asignamos el orientador disponible más cercano a tu tema.")
+            Vineta("Elige un orientador de la lista o deja que te asignemos el primero disponible.")
             Vineta("Hablan 20 minutos por video y recibes un resumen escrito.")
         }
         Etiqueta("Mis orientaciones")
@@ -159,6 +182,10 @@ fun PantallaInicioUsuario(estado: EstadoApp) {
                     }
                 }
             }
+        }
+        if (estado.perfil?.esAdmin == true) {
+            BotonSecundario("Validar orientadores (administrador)") { estado.abrirAdmin() }
+            BotonSecundario("Pagos a orientadores (administrador)") { estado.abrirPagosAdmin() }
         }
         Tarjeta(fondo = RojoClaro) {
             Text("¿Es una emergencia? Llama al 123.", color = Rojo, fontWeight = FontWeight.SemiBold)
@@ -181,12 +208,12 @@ fun PantallaTema(estado: EstadoApp) {
                 BotonPrincipal("Sí, tengo alguno", color = Rojo) { estado.ir(Pantalla.Alarma) }
             } else {
                 BotonPrincipal("No tengo ninguno, continuar", habilitado = listo) {
-                    estado.ir(Pantalla.Pago)
+                    estado.ir(Pantalla.ElegirOrientador)
                 }
             }
         },
     ) {
-        Etiqueta("Paso 1 de 2")
+        Etiqueta("Paso 1 de 3")
         Text("¿Sobre qué tema quieres orientación?", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             temas.forEach { t ->
@@ -251,56 +278,229 @@ fun PantallaAlarma(estado: EstadoApp) {
     }
 }
 
-// ---------------------------------------------------------------- Confirmar y pagar (U5)
+// ---------------------------------------------------------------- Elegir orientador (nuevo en v0.5)
 
 @Composable
-fun PantallaPago(estado: EstadoApp) {
-    var pagando by remember { mutableStateOf(false) }
-    if (pagando) {
-        LaunchedEffect(Unit) {
-            delay(1500)
-            estado.pagarYPedir()
+fun PantallaElegirOrientador(estado: EstadoApp) {
+    // Se revisa cada 20 s quién sigue conectado (cada orientador avisa una vez por minuto).
+    var ahora by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(20_000)
+            ahora = Date()
         }
     }
+    val libres = estado.orientadoresConectados
+        .filter { it.libreAhora(ahora) }
+        .sortedWith(compareByDescending<Orientador> { it.promedio }.thenByDescending { it.sesiones })
+    val cambiando = estado.solicitudActiva?.estado == co.orientasalud.app.data.EstadoSolicitud.BUSCANDO
+    val rechazo = estado.solicitudActiva?.rechazadaPor.orEmpty()
+    // null = "el primero disponible"
+    var elegido by remember { mutableStateOf(estado.orientadorElegido?.uid) }
+    val elegidoLibre = libres.firstOrNull { it.uid == elegido }
     PantallaBase(
-        titulo = "Confirmar y pagar",
+        titulo = if (cambiando) "Elegir otro orientador" else "Elegir orientador",
         alVolver = { estado.atras() },
         abajo = {
-            if (pagando) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Procesando pago simulado…", color = Gris)
-            } else {
-                BotonPrincipal("Pagar " + pesos(PRECIO_SESION)) { pagando = true }
-            }
+            BotonPrincipal(
+                when {
+                    elegidoLibre != null -> "Continuar con " + elegidoLibre.nombre.substringBefore(" ")
+                    else -> "Continuar con el primero disponible"
+                },
+            ) { estado.confirmarOrientador(elegidoLibre) }
         },
     ) {
-        Etiqueta("Paso 2 de 2")
-        Tarjeta {
-            Text("Sesión de orientación", fontWeight = FontWeight.SemiBold)
-            FilaValor("Tema", estado.temaElegido ?: "")
-            FilaValor("Duración", "20 minutos por video")
-            FilaValor("Total", pesos(PRECIO_SESION), resaltado = true)
+        if (!cambiando) Etiqueta("Paso 2 de 3")
+        Text("¿Con quién quieres hablar?", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Todos son profesionales de la salud con tarjeta profesional.", color = Gris)
+
+        TarjetaOpcionOrientador(
+            marcada = elegido == null,
+            alTocar = { elegido = null },
+        ) {
+            Text("⚡", fontSize = 30.sp)
+            Spacer(Modifier.size(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("El primero disponible", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Lo más rápido: tu solicitud les llega a todos y la toma el primero que acepte.", color = Gris, fontSize = 14.sp)
+            }
         }
-        Text("Método de pago", fontWeight = FontWeight.SemiBold)
-        Tarjeta {
-            metodosDePago.forEach { m ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .selectable(selected = estado.metodoPago == m, role = Role.RadioButton) { estado.metodoPago = m },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = estado.metodoPago == m, onClick = null)
-                    Spacer(Modifier.size(10.dp))
-                    Text(m)
+
+        Etiqueta("Conectados ahora (" + libres.size + ")")
+        if (libres.isEmpty()) {
+            Text(
+                "En este momento no hay orientadores conectados. Puedes seguir con \"El primero disponible\" y esperar a que alguno se conecte.",
+                color = Gris,
+            )
+        }
+        libres.forEach { o ->
+            val noPudo = o.uid in rechazo
+            TarjetaOpcionOrientador(
+                marcada = elegido == o.uid,
+                habilitada = !noPudo,
+                alTocar = { elegido = o.uid },
+            ) {
+                Avatar(o.iniciales, tamano = 52)
+                Spacer(Modifier.size(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(o.nombre, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(o.profesion, color = Gris)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(o.textoCalificacion, color = Ambar, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("  ·  " + o.sesiones + if (o.sesiones == 1) " sesión" else " sesiones", color = Gris, fontSize = 14.sp)
+                    }
+                    if (o.tarjeta.isNotBlank()) Text("T.P. " + o.tarjeta, color = Gris, fontSize = 13.sp)
+                    if (noPudo) Text("No pudo atender tu solicitud", color = Rojo, fontSize = 13.sp)
                 }
             }
         }
         Text(
-            "Si no encontramos orientador o cancelas antes de que te asignen uno, te devolvemos el dinero.",
+            "Si eliges a alguien y no puede atenderte, podrás elegir a otro o pasar al primero disponible sin pagar de nuevo.",
             color = Gris, fontSize = 14.sp,
         )
-        AvisoPrototipo("el pago es simulado, no se cobra nada.")
+    }
+}
+
+@Composable
+private fun TarjetaOpcionOrientador(
+    marcada: Boolean,
+    habilitada: Boolean = true,
+    alTocar: () -> Unit,
+    contenido: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .border(
+                width = if (marcada) 2.dp else 0.dp,
+                color = if (marcada) Verde else Color.Transparent,
+                shape = RoundedCornerShape(18.dp),
+            )
+            .selectable(selected = marcada, enabled = habilitada, role = Role.RadioButton, onClick = alTocar),
+    ) {
+        Tarjeta(fondo = if (marcada) VerdeClaro else Color.White) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                contenido()
+                RadioButton(selected = marcada, onClick = null, enabled = habilitada)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Confirmar y pagar (U5)
+
+@Composable
+fun PantallaPago(estado: EstadoApp) {
+    PantallaBase(
+        titulo = "Confirmar y pagar",
+        alVolver = { estado.atras() },
+        abajo = {
+            if (estado.ocupado) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Preparando el pago seguro…", color = Gris)
+            } else {
+                BotonPrincipal("Pagar " + pesos(PRECIO_SESION) + " con Wompi") { estado.iniciarPago() }
+            }
+        },
+    ) {
+        Etiqueta("Paso 3 de 3")
+        Tarjeta {
+            Text("Sesión de orientación", fontWeight = FontWeight.SemiBold)
+            FilaValor("Tema", estado.temaElegido ?: "")
+            FilaValor("Orientador", estado.orientadorElegido?.nombre ?: "El primero disponible")
+            FilaValor("Duración", "20 minutos por video")
+            FilaValor("Total", pesos(PRECIO_SESION), resaltado = true)
+        }
+        Text("Cómo pagas", fontWeight = FontWeight.SemiBold)
+        Tarjeta {
+            Text("Se abre la página segura de Wompi (Bancolombia). Allí eliges cómo pagar:")
+            mediosDePago.forEach { Vineta(it) }
+            Text("Orienta Salud nunca ve ni guarda los datos de tu tarjeta.", color = Gris, fontSize = 14.sp)
+        }
+        Text(
+            "Los orientadores reciben tu solicitud solo cuando Wompi aprueba el pago. " +
+                "Si cancelas antes de que empiece la videollamada, te devolvemos el dinero.",
+            color = Gris, fontSize = 14.sp,
+        )
+        Tarjeta(fondo = AmbarClaro) {
+            Text(
+                "Esto es orientación en salud, no una consulta médica: no recibirás diagnóstico, fórmulas, " +
+                    "órdenes ni incapacidades. Si es una emergencia, llama al 123 o ve a urgencias.",
+                fontSize = 14.sp,
+            )
+        }
+        val contexto = LocalContext.current
+        TextButton(onClick = { abrirEnlace(contexto, Legal.enlace(Legal.DEVOLUCIONES)) }) {
+            Text("Ver la política de cancelación y devoluciones", color = Verde)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Esperando el pago de Wompi
+
+@Composable
+fun PantallaEsperandoPago(estado: EstadoApp) {
+    val s = estado.solicitudActiva
+    val rechazado = s?.pagoEstado == "rechazado"
+    val enProceso = s?.pagoEstado == "en_proceso"
+    PantallaBase(
+        titulo = "Pago",
+        abajo = {
+            if (estado.ocupado || estado.revisandoPago) LinearProgressIndicator(Modifier.fillMaxWidth())
+            BotonPrincipal(if (rechazado) "Intentar de nuevo" else "Abrir la página de pago", habilitado = !estado.ocupado) {
+                estado.abrirPagoOtraVez()
+            }
+            if (!rechazado) {
+                BotonSecundario("Ya pagué: revisar") { estado.revisarPago() }
+            }
+            TextButton(onClick = { estado.cancelarBusqueda() }, modifier = Modifier.fillMaxWidth()) {
+                Text("Cancelar", color = Rojo)
+            }
+        },
+    ) {
+        AvisoTemporal(estado)
+        if (rechazado) {
+            Tarjeta(fondo = RojoClaro) {
+                Text("El pago no fue aprobado", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                val motivo = s?.pagoMensaje.orEmpty()
+                if (motivo.isNotBlank()) Text("Wompi dice: $motivo")
+                Text("No se te cobró nada. Puedes intentar con otro medio de pago.")
+            }
+            return@PantallaBase
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 60.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            CircularProgressIndicator(Modifier.size(72.dp), strokeWidth = 6.dp)
+            Text(
+                if (enProceso) "Wompi está procesando tu pago…" else "Completa el pago en Wompi",
+                fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            )
+            Text(
+                "Cuando Wompi apruebe el pago, esta pantalla cambia sola y buscamos tu orientador. " +
+                    "Si cerraste la página de pago, ábrela de nuevo con el botón de abajo.",
+                color = Gris, textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** Abre la página de pago de Wompi dentro de la app (pestaña de Chrome) cuando el estado lo pide. */
+@Composable
+fun AbrirPagoPendiente(estado: EstadoApp) {
+    val enlace = estado.enlacePagoPorAbrir ?: return
+    val contexto = LocalContext.current
+    LaunchedEffect(enlace) {
+        estado.enlacePagoPorAbrir = null
+        try {
+            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(contexto, Uri.parse(enlace))
+        } catch (_: Exception) {
+            contexto.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(enlace)))
+        }
     }
 }
 
@@ -320,10 +520,23 @@ fun FilaValor(etiqueta: String, valor: String, resaltado: Boolean = false) {
 
 @Composable
 fun PantallaBuscando(estado: EstadoApp) {
+    val s = estado.solicitudActiva
+    val elegidoNombre = s?.orientadorElegidoNombre.orEmpty().ifEmpty { estado.orientadorElegido?.nombre.orEmpty() }
+    val esperandoElegido = elegidoNombre.isNotEmpty() && s?.elegidoNoPudo != true
     PantallaBase(
         titulo = "Buscando orientador",
         abajo = { BotonSecundario("Cancelar búsqueda") { estado.cancelarBusqueda() } },
     ) {
+        AvisoTemporal(estado)
+        if (s?.elegidoNoPudo == true) {
+            Tarjeta(fondo = AmbarClaro) {
+                Text(elegidoNombre + " no puede atenderte ahora", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("Tu pago sigue activo. Elige qué hacer:")
+                BotonPrincipal("Pasar al primero disponible") { estado.cambiarOrientadorElegido(null) }
+                BotonSecundario("Elegir otro orientador") { estado.ir(Pantalla.ElegirOrientador) }
+            }
+            return@PantallaBase
+        }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -332,9 +545,19 @@ fun PantallaBuscando(estado: EstadoApp) {
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             CircularProgressIndicator(Modifier.size(72.dp), strokeWidth = 6.dp)
-            Text("Buscando un profesional disponible…", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            Text("Tema: " + (estado.temaElegido ?: ""), color = Gris)
-            Text("Tu solicitud ya les llegó a los orientadores disponibles. En cuanto uno la acepte, pasas a la siguiente pantalla.", color = Gris, textAlign = TextAlign.Center)
+            Text(
+                if (esperandoElegido) "Esperando a que $elegidoNombre acepte…" else "Buscando un profesional disponible…",
+                fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            )
+            Text("Tema: " + (s?.tema ?: estado.temaElegido ?: ""), color = Gris)
+            Text(
+                if (esperandoElegido) "Tu solicitud le llegó solo a $elegidoNombre. Si no responde en un minuto, podrás elegir a otro."
+                else "Tu solicitud ya les llegó a los orientadores disponibles. En cuanto uno la acepte, pasas a la siguiente pantalla.",
+                color = Gris, textAlign = TextAlign.Center,
+            )
+        }
+        if (esperandoElegido) {
+            BotonSecundario("No esperar: pasar al primero disponible") { estado.cambiarOrientadorElegido(null) }
         }
     }
 }
@@ -358,6 +581,9 @@ fun PantallaAsignado(estado: EstadoApp) {
                 Column {
                     Text(o.orientadorNombre, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     Text(o.orientadorProfesion, color = Gris)
+                    estado.orientadorAsignado?.let { a ->
+                        Text(a.textoCalificacion + " · " + a.sesiones + " sesiones", color = Ambar, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
             FilaValor("Tarjeta profesional", o.orientadorTarjeta)
