@@ -24,6 +24,9 @@
  *   POST /pago/revisar     la app pide revisar en Wompi si el pago ya se aprobó
  *   POST /wompi/eventos    Wompi avisa cambios de una transacción (URL de eventos)
  *   GET  /pago/vuelta      página a la que Wompi devuelve a la persona después de pagar
+ *   GET  /legal            términos, política de datos, consentimiento y devoluciones
+ *   GET  /privacidad       lleva a la política de datos (URL de privacidad para Google Play)
+ *   GET  /borrar-cuenta    cómo pedir que se borre la cuenta (URL que exige Google Play)
  */
 
 const DURACION_LLAVE_SEG = 60 * 60; // 1 hora: cubre la sesión de 20 minutos con margen
@@ -39,6 +42,8 @@ export default {
     try {
       if (ruta === "/pago/vuelta" && request.method === "GET") return paginaVuelta();
       if (ruta === "/legal" && request.method === "GET") return paginaLegal();
+      if (ruta === "/privacidad" && request.method === "GET") return Response.redirect(new URL("/legal#datos", request.url).toString(), 302);
+      if (ruta === "/borrar-cuenta" && request.method === "GET") return paginaBorrarCuenta();
       if (request.method !== "POST") return respuesta(405, { error: "Usa POST" });
       if (ruta === "/wompi/eventos") return await recibirEvento(request, env);
       if (ruta === "/pago/crear") return await crearPago(request, env);
@@ -270,6 +275,54 @@ a{display:block;background:#0B6E5F;color:#fff;text-decoration:none;padding:14px;
 // Términos, política de datos, consentimiento y devoluciones (página pública que exige Google Play).
 function paginaLegal() {
   return new Response(LEGAL_HTML, {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+  });
+}
+
+// Cómo pedir que se borre una cuenta (Google Play exige esta página pública).
+const CORREO_DATOS = "juanacosta5662@gmail.com";
+
+function paginaBorrarCuenta() {
+  const asunto = encodeURIComponent("Borrar mi cuenta - Orienta Salud");
+  const cuerpo = encodeURIComponent(
+    "Nombre completo:\nNúmero de documento:\nCorreo con el que entro a la app:\n\n" +
+      "Pido borrar mi cuenta de Orienta Salud y revoco mi autorización para el tratamiento de mis datos.",
+  );
+  const html = `<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orienta Salud - Borrar mi cuenta</title>
+<style>body{font-family:system-ui,sans-serif;color:#123;line-height:1.55;margin:0;background:#F4FAF8}
+main{max-width:720px;margin:0 auto;padding:24px 18px 60px;background:#fff}
+h1,h2{color:#0B6E5F}ol li,ul li{margin-bottom:6px}
+a.b{display:inline-block;background:#0B6E5F;color:#fff;text-decoration:none;padding:14px 20px;border-radius:12px;font-weight:600}
+.v{color:#567;font-size:14px}</style></head>
+<body><main>
+<h1>Borrar tu cuenta de Orienta Salud</h1>
+<p class="v">App Orienta Salud, de Juan Pablo Acosta (responsable del tratamiento de datos).</p>
+<h2>Cómo pedirlo</h2>
+<p><strong>Desde la app:</strong> entra a <em>Legal</em> y toca <em>Revocar mi autorización y borrar mi cuenta</em>. Se abre un correo ya escrito; solo envíalo.</p>
+<p><strong>Sin la app:</strong> escribe a <a href="mailto:${CORREO_DATOS}">${CORREO_DATOS}</a> desde el correo con el que te registraste, con tu nombre, tu documento y la frase "Pido borrar mi cuenta".</p>
+<p><a class="b" href="mailto:${CORREO_DATOS}?subject=${asunto}&body=${cuerpo}">Escribir el correo para borrar mi cuenta</a></p>
+<p>Confirmamos que eres el titular de la cuenta y la borramos en máximo 15 días hábiles. Te avisamos por correo cuando esté hecho.</p>
+<h2>Qué se borra</h2>
+<ul>
+<li>Tu cuenta de acceso (correo y contraseña).</li>
+<li>Tu perfil: nombre, documento, fecha de nacimiento, celular.</li>
+<li>Tus calificaciones y tus preferencias.</li>
+<li>Si eres orientador: tus documentos, tu cuenta bancaria y tu perfil público.</li>
+</ul>
+<h2>Qué se guarda y por cuánto tiempo</h2>
+<ul>
+<li><strong>Resúmenes de orientación:</strong> 15 años desde la última sesión, el mismo plazo que se exige para la historia clínica. Nadie más que tú, el orientador de la sesión y el responsable pueden verlos.</li>
+<li><strong>Registros de pago</strong> (valor, fecha, referencia; nunca el número de tu tarjeta): 10 años, por obligación tributaria y comercial.</li>
+<li><strong>Constancia de que aceptaste los términos y diste tu autorización:</strong> el mismo tiempo que los datos anteriores, como prueba exigida por la Ley 1581 de 2012.</li>
+</ul>
+<p>Cumplidos esos plazos, también se borran. Las videollamadas nunca se graban, así que no hay video ni audio que borrar.</p>
+<p>Si solo quieres borrar algunos datos y no toda la cuenta, escríbenos al mismo correo diciendo cuáles.</p>
+<p class="v">Política completa de datos: <a href="/legal#datos">orienta-salud-llaves.juanacosta5662.workers.dev/legal</a></p>
+</main></body></html>`;
+  return new Response(html, {
     status: 200,
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" },
   });

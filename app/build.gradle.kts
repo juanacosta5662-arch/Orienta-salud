@@ -6,14 +6,17 @@ plugins {
 
 android {
     namespace = "co.orientasalud.app"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "co.orientasalud.app"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 10
-        versionName = "0.9-prototipo"
+        // Google Play exige apuntar a Android 16 (API 36) desde el 31 de agosto de 2026.
+        targetSdk = 36
+        // Cada AAB que se sube a Google Play necesita un número mayor que el anterior.
+        // El flujo "Compilar para Google Play" lo pasa solo (-PcodigoVersion=...).
+        versionCode = (project.findProperty("codigoVersion") as String?)?.toInt() ?: 11
+        versionName = "1.0"
         ndk {
             // Solo celulares reales (reduce el tamaño del APK)
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -21,7 +24,7 @@ android {
     }
 
     // Firma fija para el prototipo: así cada APK nuevo se instala encima del anterior.
-    // Solo para pruebas; la versión de la Play Store usará una firma privada.
+    // Solo para pruebas; la versión de Google Play usa la llave de subida (abajo).
     signingConfigs {
         getByName("debug") {
             storeFile = file("prototipo.keystore")
@@ -29,11 +32,23 @@ android {
             keyAlias = "prototipo"
             keyPassword = "orienta123"
         }
+        // Llave de subida para Google Play. Nunca va en el repositorio: GitHub Actions la arma
+        // desde los secretos LLAVE_SUBIDA_BASE64, LLAVE_SUBIDA_CLAVE y LLAVE_SUBIDA_ALIAS.
+        val archivoLlave = System.getenv("LLAVE_SUBIDA_ARCHIVO")
+        if (!archivoLlave.isNullOrBlank()) {
+            create("subida") {
+                storeFile = file(archivoLlave)
+                storePassword = System.getenv("LLAVE_SUBIDA_CLAVE")
+                keyAlias = System.getenv("LLAVE_SUBIDA_ALIAS")
+                keyPassword = System.getenv("LLAVE_SUBIDA_CLAVE")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("subida")
         }
     }
     compileOptions {

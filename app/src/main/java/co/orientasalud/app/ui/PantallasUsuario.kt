@@ -679,8 +679,11 @@ fun PantallaSesion(estado: EstadoApp) {
         if (restantes <= 120) {
             Tarjeta(fondo = AmbarClaro) { Text("Quedan menos de 2 minutos de sesión.") }
         }
-        TextButton(onClick = adelantar, modifier = Modifier.fillMaxWidth()) {
-            Text("Prototipo: adelantar 5 minutos")
+        // Solo en las versiones de prueba; la de Google Play no muestra este botón.
+        if (co.orientasalud.app.BuildConfig.DEBUG) {
+            TextButton(onClick = adelantar, modifier = Modifier.fillMaxWidth()) {
+                Text("Prototipo: adelantar 5 minutos")
+            }
         }
     }
 }
