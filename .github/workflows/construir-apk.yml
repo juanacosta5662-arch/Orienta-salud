@@ -21,9 +21,3 @@ jobs:
         with:
           name: OrientaSalud-prototipo-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-      # TEMPORAL: comprobar que el AAB de lanzamiento compila y se firma (llave desechable)
-      - name: Probar AAB firmado
-        run: |
-          keytool -genkeypair -storetype PKCS12 -keystore /tmp/p.p12 -alias prueba -keyalg RSA -keysize 2048 -validity 10000 -storepass prueba123 -keypass prueba123 -dname "CN=Prueba"
-          LLAVE_SUBIDA_ARCHIVO=/tmp/p.p12 LLAVE_SUBIDA_CLAVE=prueba123 LLAVE_SUBIDA_ALIAS=prueba ./gradlew bundleRelease -PcodigoVersion=101 --no-daemon
-          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep "jar verified"
