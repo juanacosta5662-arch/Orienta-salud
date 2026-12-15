@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -173,7 +174,7 @@ fun PantallaIngreso(estado: EstadoApp) {
                 }
             }
             Text(
-                "Prototipo v0.8. Pagos con Wompi y pagos a orientadores.",
+                "Prototipo v0.9. Términos, privacidad y consentimiento.",
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
@@ -195,9 +196,11 @@ fun PantallaRegistro(estado: EstadoApp) {
     var clave by rememberSaveable { mutableStateOf("") }
     var profesion by rememberSaveable { mutableStateOf("") }
     var tarjeta by rememberSaveable { mutableStateOf("") }
+    var aceptacion by remember { mutableStateOf(aceptacionVacia) }
     val esOrientador = rol == Rol.ORIENTADOR
     val completo = nombre.isNotBlank() && documento.isNotBlank() && correo.isNotBlank() && clave.length >= 6 &&
-        (!esOrientador || (profesion.isNotBlank() && tarjeta.isNotBlank()))
+        (!esOrientador || (profesion.isNotBlank() && tarjeta.isNotBlank())) &&
+        aceptacion.completa(esOrientador)
 
     PantallaBase(
         titulo = "Crear cuenta",
@@ -207,7 +210,7 @@ fun PantallaRegistro(estado: EstadoApp) {
                 CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             } else {
                 BotonPrincipal("Crear cuenta", habilitado = completo) {
-                    estado.registrarse(correo, clave, nombre, documento, rol, if (esOrientador) profesion else "", tarjeta)
+                    estado.registrarse(correo, clave, nombre, documento, rol, if (esOrientador) profesion else "", tarjeta, aceptacion)
                 }
             }
         },
@@ -253,11 +256,16 @@ fun PantallaRegistro(estado: EstadoApp) {
                 Vineta("Cuando lo aprobemos, apareces a los usuarios. La validación se renueva cada año.")
             }
         }
+        if (!esOrientador) {
+            Tarjeta(fondo = RojoClaro) {
+                Text(
+                    "Orienta Salud es orientación en salud, no consulta médica, y no atiende emergencias: en una emergencia llama al 123.",
+                    color = Rojo, fontSize = 14.sp,
+                )
+            }
+        }
+        CasillasLegales(esOrientador, aceptacion) { aceptacion = it }
         MensajeError(estado)
-        Text(
-            "Tus datos se tratan según la Ley 1581 de 2012.",
-            fontSize = 13.sp, color = Gris,
-        )
     }
 }
 

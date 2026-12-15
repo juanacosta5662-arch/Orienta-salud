@@ -74,6 +74,7 @@ fun PantallaMiVerificacion(estado: EstadoApp) {
         alVolver = if (habilitado) { { estado.irAInicio() } } else null,
         acciones = {
             if (p.esAdmin) TextButton(onClick = { estado.abrirAdmin() }) { Text("Admin", color = Color.White) }
+            BotonLegal(estado)
             BotonSalir(estado)
         },
         abajo = {

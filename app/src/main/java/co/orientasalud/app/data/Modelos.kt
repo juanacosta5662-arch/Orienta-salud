@@ -31,6 +31,10 @@ data class Perfil(
     val profesion: String = "",
     val tarjetaProfesional: String = "",
     val aceptoAlcance: Boolean = false,
+    /** Versión de los textos legales que aceptó ("" si nunca los aceptó en la app). */
+    val legalVersion: String = "",
+    val legalFecha: java.util.Date? = null,
+    val legalComunicaciones: Boolean = false,
     /** Puede validar orientadores (tiene su UID en la colección "admins"). */
     val esAdmin: Boolean = false,
 ) {
@@ -45,6 +49,9 @@ fun DocumentSnapshot.aPerfil(): Perfil = Perfil(
     profesion = getString("profesion") ?: "",
     tarjetaProfesional = getString("tarjetaProfesional") ?: "",
     aceptoAlcance = getBoolean("aceptoAlcance") ?: false,
+    legalVersion = getString("legal.version") ?: "",
+    legalFecha = getTimestamp("legal.fecha")?.toDate(),
+    legalComunicaciones = getBoolean("legal.comunicaciones") ?: false,
 )
 
 /** Una solicitud de orientación (colección "solicitudes"). Sirve de registro de la sesión. */

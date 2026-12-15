@@ -46,6 +46,7 @@ import co.orientasalud.app.ui.TemaOrientaSalud
 import co.orientasalud.app.ui.PantallaAdmin
 import co.orientasalud.app.ui.PantallaAdminDetalle
 import co.orientasalud.app.ui.PantallaMiVerificacion
+import co.orientasalud.app.ui.PantallaLegal
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,5 +115,6 @@ private fun Pantallas(estado: EstadoApp) {
         Pantalla.CuentaPago -> PantallaCuentaPago(estado)
         Pantalla.CuentaCobro -> PantallaCuentaCobro(estado)
         Pantalla.AdminPagos -> PantallaAdminPagos(estado)
+        Pantalla.Legal -> PantallaLegal(estado)
     }
 }

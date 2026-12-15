@@ -1,6 +1,6 @@
 # Servidor de Orienta Salud (Cloudflare Worker)
 
-`worker.js` hace dos trabajos:
+`worker.js` hace tres trabajos:
 
 1. **Llaves de video:** entrega a la app el token de Agora de cada videollamada. Revisa la sesión de Firebase (ID token) y que la persona sea el usuario o el orientador de la solicitud. El Certificado de Agora vive solo aquí.
 2. **Pagos con Wompi (v0.7):**
@@ -8,6 +8,9 @@
    - `POST /wompi/eventos`: Wompi avisa aquí cada cambio de una transacción. El servidor comprueba la firma (checksum con el secreto de eventos), vuelve a consultar la transacción en Wompi y, si quedó aprobada por $35.000 COP, pasa la solicitud de `pago_pendiente` a `buscando`.
    - `POST /pago/revisar`: la app lo llama al volver del pago, por si el aviso de Wompi aún no llega.
    - `GET /pago/vuelta`: página a la que Wompi devuelve a la persona, con un botón para volver a la app.
+3. **Textos legales (v0.9):** `GET /legal` muestra el aviso de teleorientación, los términos, la política de datos, el consentimiento y la política de devoluciones. Es la dirección pública que piden Google Play y la app.
+   - Los textos se escriben solo en `legal/textos-legales.md`. Para pasarlos a `worker.js`, desde la raíz del repositorio: `npm i --no-save marked@12 && node servidor-llaves/generar-legal.mjs`.
+   - Si cambia un texto obligatorio, sube la versión en `generar-legal.mjs` y en `app/.../data/Legal.kt`: la app pedirá aceptarlo de nuevo.
 
 Para escribir en Firestore sin pasar por las reglas usa una **cuenta de servicio de Firebase**. Por eso la app no puede marcar un pago como aprobado.
 

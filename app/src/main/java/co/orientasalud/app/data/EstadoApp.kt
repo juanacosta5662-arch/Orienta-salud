@@ -47,6 +47,9 @@ enum class Pantalla {
 
     // Pagos a orientadores (v0.8)
     CuentaPago, CuentaCobro, AdminPagos,
+
+    // Textos legales (v0.9)
+    Legal,
 }
 
 /**
@@ -202,6 +205,7 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
             Pantalla.CuentaPago -> Pantalla.Ganancias
             Pantalla.CuentaCobro -> volverDeCobro
             Pantalla.AdminPagos -> inicio()
+            Pantalla.Legal -> inicio()
         }
         pantalla = anterior
         return true
@@ -216,8 +220,12 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
 
     fun registrarse(
         correo: String, clave: String, nombre: String, documento: String,
-        rol: String, profesion: String, tarjeta: String,
+        rol: String, profesion: String, tarjeta: String, aceptacion: Aceptacion,
     ) = trabajar {
+        if (!aceptacion.completa(rol == Rol.ORIENTADOR)) {
+            error = "Debes aceptar los textos obligatorios para crear la cuenta."
+            return@trabajar
+        }
         val resultado = auth.createUserWithEmailAndPassword(correo.trim(), clave).await()
         val uid = resultado.user!!.uid
         val datos = hashMapOf<String, Any>(
@@ -227,11 +235,13 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
             "rol" to rol,
             "profesion" to profesion,
             "tarjetaProfesional" to tarjeta.trim(),
-            "aceptoAlcance" to false,
+            "aceptoAlcance" to (rol == Rol.USUARIO),
+            "legal" to mapaLegal(aceptacion),
             "disponible" to false,
             "creado" to FieldValue.serverTimestamp(),
         )
         usuarios.document(uid).set(datos).await()
+        guardarConstancia(uid, rol, aceptacion)
         if (rol == Rol.ORIENTADOR) {
             orientadores.document(uid).set(
                 mapOf(
@@ -290,18 +300,57 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         }
         empezarEscuchas(p)
         pantalla = when {
-            p.esOrientador && !orientadorHabilitado -> Pantalla.MiVerificacion
-            p.esOrientador -> Pantalla.InicioOrientador
-            !p.aceptoAlcance -> Pantalla.Alcance
-            else -> Pantalla.InicioUsuario
+            // Textos legales sin aceptar o con versión vieja: primero se aceptan (usuarios y orientadores).
+            p.legalVersion != Legal.VERSION -> Pantalla.Alcance
+            else -> inicio()
         }
     }
 
-    fun aceptarAlcance() = trabajar {
+    /** Acepta la versión vigente de los textos legales (cuentas viejas o textos actualizados). */
+    fun aceptarAlcance(aceptacion: Aceptacion) = trabajar {
         val p = perfil ?: return@trabajar
-        usuarios.document(p.uid).set(mapOf("aceptoAlcance" to true), SetOptions.merge()).await()
-        perfil = p.copy(aceptoAlcance = true)
-        pantalla = Pantalla.InicioUsuario
+        if (!aceptacion.completa(p.esOrientador)) {
+            error = "Debes aceptar los textos obligatorios para continuar."
+            return@trabajar
+        }
+        usuarios.document(p.uid).set(
+            mapOf("aceptoAlcance" to true, "legal" to mapaLegal(aceptacion)),
+            SetOptions.merge(),
+        ).await()
+        guardarConstancia(p.uid, p.rol, aceptacion)
+        perfil = p.copy(
+            aceptoAlcance = true,
+            legalVersion = Legal.VERSION,
+            legalFecha = Date(),
+            legalComunicaciones = aceptacion.comunicaciones,
+        )
+        pantalla = inicio()
+    }
+
+    private fun mapaLegal(a: Aceptacion) = mapOf(
+        "version" to Legal.VERSION,
+        "fecha" to FieldValue.serverTimestamp(),
+        "comunicaciones" to a.comunicaciones,
+    )
+
+    /**
+     * Constancia de la autorización (art. 9, Ley 1581): un registro por cada aceptación que nadie
+     * puede cambiar ni borrar desde la app (ver firestore.rules).
+     */
+    private suspend fun guardarConstancia(uid: String, rol: String, a: Aceptacion) {
+        usuarios.document(uid).collection("aceptaciones").add(
+            mapOf(
+                "version" to Legal.VERSION,
+                "fecha" to FieldValue.serverTimestamp(),
+                "rol" to rol,
+                "datos" to a.datos,
+                "terminos" to a.terminos,
+                "consentimiento" to a.consentimiento,
+                "confidencialidad" to a.confidencialidad,
+                "comunicaciones" to a.comunicaciones,
+                "app" to co.orientasalud.app.BuildConfig.VERSION_NAME,
+            ),
+        ).await()
     }
 
     fun cerrarSesion() {

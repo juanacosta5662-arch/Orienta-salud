@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import co.orientasalud.app.data.DURACION_SESION_SEG
 import co.orientasalud.app.data.EstadoApp
+import co.orientasalud.app.data.Legal
 import co.orientasalud.app.data.Orientador
 import co.orientasalud.app.data.PRECIO_SESION
 import co.orientasalud.app.data.Pantalla
@@ -73,16 +74,26 @@ import java.util.Date
 
 @Composable
 fun PantallaAlcance(estado: EstadoApp) {
-    var alcance by remember { mutableStateOf(false) }
-    var datos by remember { mutableStateOf(false) }
+    val esOrientador = estado.perfil?.esOrientador == true
+    var aceptacion by remember { mutableStateOf(aceptacionVacia) }
     PantallaBase(
         titulo = "Antes de empezar",
+        acciones = { BotonSalir(estado) },
         abajo = {
-            BotonPrincipal("Acepto y continúo", habilitado = alcance && datos) {
-                estado.aceptarAlcance()
+            if (estado.ocupado) {
+                CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            } else {
+                BotonPrincipal("Acepto y continúo", habilitado = aceptacion.completa(esOrientador)) {
+                    estado.aceptarAlcance(aceptacion)
+                }
             }
         },
     ) {
+        if (estado.perfil?.legalVersion?.isNotBlank() == true) {
+            Tarjeta(fondo = AmbarClaro) {
+                Text("Actualizamos nuestros textos legales. Léelos y acéptalos de nuevo para seguir usando la app.")
+            }
+        }
         Text(
             "Esto es orientación en salud, no una consulta médica",
             fontSize = 22.sp, fontWeight = FontWeight.Bold,
@@ -98,9 +109,15 @@ fun PantallaAlcance(estado: EstadoApp) {
         Tarjeta(fondo = RojoClaro) {
             Text("En una emergencia no uses la app: llama al 123 o ve a urgencias.", color = Rojo, fontWeight = FontWeight.SemiBold)
         }
-        FilaCasilla("Entiendo y acepto el alcance del servicio de orientación.", alcance) { alcance = it }
-        FilaCasilla("Autorizo el tratamiento de mis datos sensibles de salud (Ley 1581 de 2012).", datos) { datos = it }
+        MensajeErrorSimple(estado)
+        CasillasLegales(esOrientador, aceptacion) { aceptacion = it }
     }
+}
+
+@Composable
+private fun MensajeErrorSimple(estado: EstadoApp) {
+    val e = estado.error ?: return
+    Text(e, color = Rojo)
 }
 
 @Composable
@@ -133,7 +150,10 @@ fun AvisoTemporal(estado: EstadoApp) {
 fun PantallaInicioUsuario(estado: EstadoApp) {
     PantallaBase(
         titulo = "Orienta Salud",
-        acciones = { BotonSalir(estado) },
+        acciones = {
+            BotonLegal(estado)
+            BotonSalir(estado)
+        },
     ) {
         AvisoTemporal(estado)
         Text("Hola, " + (estado.perfil?.nombre?.substringBefore(" ") ?: "") + ". ¿En qué te podemos orientar hoy?", fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -399,9 +419,20 @@ fun PantallaPago(estado: EstadoApp) {
         }
         Text(
             "Los orientadores reciben tu solicitud solo cuando Wompi aprueba el pago. " +
-                "Si no encontramos orientador o cancelas antes de que te asignen uno, te devolvemos el dinero.",
+                "Si cancelas antes de que empiece la videollamada, te devolvemos el dinero.",
             color = Gris, fontSize = 14.sp,
         )
+        Tarjeta(fondo = AmbarClaro) {
+            Text(
+                "Esto es orientación en salud, no una consulta médica: no recibirás diagnóstico, fórmulas, " +
+                    "órdenes ni incapacidades. Si es una emergencia, llama al 123 o ve a urgencias.",
+                fontSize = 14.sp,
+            )
+        }
+        val contexto = LocalContext.current
+        TextButton(onClick = { abrirEnlace(contexto, Legal.enlace(Legal.DEVOLUCIONES)) }) {
+            Text("Ver la política de cancelación y devoluciones", color = Verde)
+        }
     }
 }
 

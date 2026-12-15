@@ -60,7 +60,10 @@ fun PantallaInicioOrientador(estado: EstadoApp) {
     }
     PantallaBase(
         titulo = "Modo orientador",
-        acciones = { BotonSalir(estado) },
+        acciones = {
+            BotonLegal(estado)
+            BotonSalir(estado)
+        },
     ) {
         AvisoTemporal(estado)
         estado.perfil?.let { Text("Hola, " + it.nombre.substringBefore(" ") + " · " + it.profesion, color = Gris) }
