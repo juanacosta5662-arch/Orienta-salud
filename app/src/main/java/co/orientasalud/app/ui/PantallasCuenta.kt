@@ -174,7 +174,7 @@ fun PantallaIngreso(estado: EstadoApp) {
                 }
             }
             Text(
-                "Prototipo v0.9. Términos, privacidad y consentimiento.",
+                "Versión ${co.orientasalud.app.BuildConfig.VERSION_NAME}. Términos, privacidad y consentimiento.",
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,

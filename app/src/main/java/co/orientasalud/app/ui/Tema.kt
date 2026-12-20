@@ -203,6 +203,8 @@ fun Vineta(texto: String) {
 
 @Composable
 fun AvisoPrototipo(texto: String) {
+    // Notas de prueba: solo en las compilaciones de prueba, nunca en la versión de Google Play.
+    if (!co.orientasalud.app.BuildConfig.DEBUG) return
     Text(
         "Prototipo: $texto",
         fontSize = 12.sp,

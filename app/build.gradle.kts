@@ -16,7 +16,7 @@ android {
         // Cada AAB que se sube a Google Play necesita un número mayor que el anterior.
         // El flujo "Compilar para Google Play" lo pasa solo (-PcodigoVersion=...).
         versionCode = (project.findProperty("codigoVersion") as String?)?.toInt() ?: 11
-        versionName = "1.0"
+        versionName = "1.0.1"
         ndk {
             // Solo celulares reales (reduce el tamaño del APK)
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

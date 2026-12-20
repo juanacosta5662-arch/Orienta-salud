@@ -713,7 +713,7 @@ fun PantallaEsperandoResumen(estado: EstadoApp) {
 @Composable
 fun PantallaResumen(estado: EstadoApp) {
     val s = estado.resumenVisto ?: return
-    var avisoIps by remember { mutableStateOf<String?>(null) }
+    var verPasosEps by remember { mutableStateOf(false) }
     val yaCalificada = s.calificacion > 0
     PantallaBase(
         titulo = "Resumen de orientación",
@@ -741,20 +741,19 @@ fun PantallaResumen(estado: EstadoApp) {
         }
         if (s.servicioRecomendado != "Ninguno") {
             Tarjeta(fondo = VerdeClaro) {
-                Text("Te recomendamos atención profesional. Puedes pedir cita en tu EPS o hacer una teleconsulta con nuestra IPS aliada.")
-                BotonPrincipal("Pedir teleconsulta con IPS aliada") {
-                    avisoIps = "Aquí se abriría la IPS aliada con tu autorización para compartir este resumen."
+                Text("Te recomendamos atención profesional. Pide cita en tu EPS o en una IPS habilitada y muestra este resumen al profesional que te atienda.")
+                BotonSecundario("Cómo pedir cita en mi EPS") { verPasosEps = !verPasosEps }
+                if (verPasosEps) {
+                    Text(
+                        "1. Busca la línea de atención, la app o la página web de tu EPS (están en tu carné o en internet).\n" +
+                            "2. Pide una cita de medicina general, o la que te recomendó el orientador.\n" +
+                            "3. Ten a mano tu documento y este resumen.\n" +
+                            "Si empeoras o aparece una señal de alarma, no esperes la cita: llama al 123 o ve a urgencias.",
+                        fontSize = 14.sp,
+                    )
                 }
-                BotonSecundario("Cómo pedir cita en mi EPS") {
-                    avisoIps = "Aquí se mostrarían los pasos para pedir cita en tu EPS."
-                }
-                Text(
-                    "La IPS hace su propia consulta y cobro. Solo le compartimos este resumen si lo autorizas.",
-                    fontSize = 13.sp, color = Gris,
-                )
             }
         }
-        avisoIps?.let { AvisoPrototipo(it) }
         Text(
             "Este resumen es orientación en salud. No es un diagnóstico ni una fórmula médica.",
             fontSize = 13.sp, color = Gris,
