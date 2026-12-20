@@ -195,8 +195,11 @@ fun PantallaSesionOrientador(estado: EstadoApp) {
             Etiqueta("Inquietud del usuario")
             Text(s.inquietud)
         }
-        TextButton(onClick = adelantar, modifier = Modifier.fillMaxWidth()) {
-            Text("Prototipo: adelantar 5 minutos")
+        // Solo en las versiones de prueba; la de Google Play no muestra este botón.
+        if (co.orientasalud.app.BuildConfig.DEBUG) {
+            TextButton(onClick = adelantar, modifier = Modifier.fillMaxWidth()) {
+                Text("Prototipo: adelantar 5 minutos")
+            }
         }
     }
 }
